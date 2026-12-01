@@ -52,7 +52,3 @@ codegen-units = 1
 inherits = "release"
 debug-assertions = true
 overflow-checks = true
-
-# TODO: replace by a version requirement once multicriteria-dijkstra with the ParetoPruneList is released.
-[patch.crates-io]
-multicriteria-dijkstra = { git = "https://github.com/sebschmi/multicriteria-dijkstra", branch = "agent/pareto-prune-list" }

@@ -912,8 +912,9 @@ dependencies = [
 
 [[package]]
 name = "multicriteria-dijkstra"
-version = "0.1.3"
-source = "git+https://github.com/sebschmi/multicriteria-dijkstra?branch=agent%2Fpareto-prune-list#cc8a9c00d69b5c57f84d62c56262cf2d1a02cb09"
+version = "0.1.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7a979b391dc7b8d4b82a93394503b98b89510f6bb70625c7ad13cf90bf150216"
 dependencies = [
  "rustc-hash",
  "smallvec",
