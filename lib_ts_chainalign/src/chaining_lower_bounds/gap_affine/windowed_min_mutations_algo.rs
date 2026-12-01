@@ -263,12 +263,11 @@ impl<Cost: AStarCost> NodeDomination<Cost> {
     }
 }
 
-/// The relation for unknown gap costs: nodes with different gap types never dominate each other.
-///
-/// This is required by the [`ParetoPruneList`](multicriteria_dijkstra::pareto_prune_list::ParetoPruneList),
-/// but the search always uses the relation for the actual gap costs (see [`Context::domination`]).
-impl<Cost: AStarCost> Default for NodeDomination<Cost> {
-    fn default() -> Self {
+impl<Cost: AStarCost> NodeDomination<Cost> {
+    /// The relation for unknown gap costs: nodes with different gap types never dominate each other.
+    ///
+    /// The search always uses the relation for the actual gap costs (see [`Context::domination`]).
+    pub fn context_free() -> Self {
         Self {
             reopen_penalty: Cost::max_value(),
             extend_penalty: Cost::max_value(),
@@ -295,7 +294,7 @@ impl<Cost: AStarCost> DominationRelation<NodeCost<Cost>> for NodeDomination<Cost
             } else {
                 Cost::zero()
             };
-            // At most one of the two penalties is non-zero, except for the default relation.
+            // At most one of the two penalties is non-zero, except for the context-free relation.
             reopen_penalty.max(extend_penalty)
         };
 
@@ -306,11 +305,11 @@ impl<Cost: AStarCost> DominationRelation<NodeCost<Cost>> for NodeDomination<Cost
 impl<Cost: AStarCost> MulticriteriaDijkstraCost for NodeCost<Cost> {
     /// Returns true if this node dominates the other node without knowing the gap costs.
     ///
-    /// This is the [default](NodeDomination::default) relation, in which nodes with different gap types never dominate each other.
+    /// This is the [context-free](NodeDomination::context_free) relation, in which nodes with different gap types never dominate each other.
     /// The search uses [`NodeDomination`] for the actual gap costs instead.
     #[inline]
     fn dominates(&self, other: &Self) -> bool {
-        NodeDomination::default().dominates(self, other)
+        NodeDomination::context_free().dominates(self, other)
     }
 }
 

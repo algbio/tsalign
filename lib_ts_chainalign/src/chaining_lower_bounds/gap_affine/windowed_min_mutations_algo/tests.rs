@@ -96,7 +96,7 @@ fn domination_penalty_matches_definition() {
 #[test]
 fn context_free_domination_is_implied_by_relation_with_gap_costs() {
     let profile = HistoryProfile::empty();
-    let context_free = NodeDomination::<U32Cost>::default();
+    let context_free = NodeDomination::<U32Cost>::context_free();
     for gap_open in 0..4 {
         for gap_extend in 0..4 {
             let costs = costs(1, gap_open, gap_extend);

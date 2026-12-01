@@ -913,7 +913,7 @@ dependencies = [
 [[package]]
 name = "multicriteria-dijkstra"
 version = "0.1.4"
-source = "git+https://github.com/sebschmi/multicriteria-dijkstra?branch=agent%2Fdomination-relation#8e6e969fc22e3d231e37fbee75e64a8b8db52253"
+source = "git+https://github.com/sebschmi/multicriteria-dijkstra?branch=agent%2Fdomination-relation#815e57c445548e3be66d09e3f14cf1f1fea68192"
 dependencies = [
  "rustc-hash",
  "smallvec",
