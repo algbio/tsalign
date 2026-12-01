@@ -52,8 +52,3 @@ codegen-units = 1
 inherits = "release"
 debug-assertions = true
 overflow-checks = true
-
-# TODO: remove and require multicriteria-dijkstra 0.2.0 once it is released with `DominationRelation`
-# (sebschmi/multicriteria-dijkstra branch agent/domination-relation).
-[patch.crates-io]
-multicriteria-dijkstra = { git = "https://github.com/sebschmi/multicriteria-dijkstra", branch = "agent/domination-relation" }

@@ -912,8 +912,9 @@ dependencies = [
 
 [[package]]
 name = "multicriteria-dijkstra"
-version = "0.1.4"
-source = "git+https://github.com/sebschmi/multicriteria-dijkstra?branch=agent%2Fdomination-relation#815e57c445548e3be66d09e3f14cf1f1fea68192"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "54de25b43678a48b85947baab1e1e57c63986e3a243284e7ee827e6435caed49"
 dependencies = [
  "rustc-hash",
  "smallvec",
