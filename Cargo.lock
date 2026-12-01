@@ -580,9 +580,9 @@ dependencies = [
 
 [[package]]
 name = "generic_a_star"
-version = "9.0.0"
+version = "9.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "333c28d069adf683d67c94dd293dc3ae752a59472811507c25eaa5f0f708c964"
+checksum = "6c346b21256f9492d188e70ca34d99ac66236a543ea4f36233a2c5e1b37580b2"
 dependencies = [
  "compare",
  "hashbrown 0.17.1",
