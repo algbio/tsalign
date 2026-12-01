@@ -581,7 +581,7 @@ dependencies = [
 [[package]]
 name = "generic_a_star"
 version = "8.0.3"
-source = "git+https://github.com/sebschmi/generic_a_star?branch=agent%2Farena#cab7d48001dfb7942aa222e0285226b8fc84cc0b"
+source = "git+https://github.com/sebschmi/generic_a_star?branch=main#b24f6e2b4bd4ee2bdb355b897e90b8b88adf8db5"
 dependencies = [
  "compare",
  "hashbrown 0.17.1",
