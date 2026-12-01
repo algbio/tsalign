@@ -580,17 +580,17 @@ dependencies = [
 
 [[package]]
 name = "generic_a_star"
-version = "8.0.3"
+version = "9.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d04e35ef939c2feef0231f3c607a15aacf00a5b77b4286faf91010775f82fcde"
+checksum = "6c346b21256f9492d188e70ca34d99ac66236a543ea4f36233a2c5e1b37580b2"
 dependencies = [
- "binary-heap-plus",
  "compare",
- "extend_map",
+ "hashbrown 0.17.1",
  "log",
  "num-traits",
  "rustc-hash",
  "serde",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -690,9 +690,9 @@ dependencies = [
 
 [[package]]
 name = "inexact-alignment-anchors"
-version = "2.0.1"
+version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5fe076e652d0703187872648db47f94399a0f2b5918ac8fab7f5806ef1c1470f"
+checksum = "cb7405075316dc749e4ded811d8d8225ffb6dd29f85523d4c809997185fdda2f"
 dependencies = [
  "generic_a_star",
  "num-traits",
@@ -777,7 +777,6 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 name = "lib_ts_chainalign"
 version = "8.0.0"
 dependencies = [
- "binary-heap-plus",
  "bincode",
  "bitvec",
  "clap",
