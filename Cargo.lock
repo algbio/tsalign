@@ -580,8 +580,9 @@ dependencies = [
 
 [[package]]
 name = "generic_a_star"
-version = "8.0.3"
-source = "git+https://github.com/sebschmi/generic_a_star?branch=main#b24f6e2b4bd4ee2bdb355b897e90b8b88adf8db5"
+version = "9.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "333c28d069adf683d67c94dd293dc3ae752a59472811507c25eaa5f0f708c964"
 dependencies = [
  "compare",
  "hashbrown 0.17.1",
@@ -689,9 +690,9 @@ dependencies = [
 
 [[package]]
 name = "inexact-alignment-anchors"
-version = "2.0.1"
+version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5fe076e652d0703187872648db47f94399a0f2b5918ac8fab7f5806ef1c1470f"
+checksum = "cb7405075316dc749e4ded811d8d8225ffb6dd29f85523d4c809997185fdda2f"
 dependencies = [
  "generic_a_star",
  "num-traits",

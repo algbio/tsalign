@@ -21,7 +21,7 @@ package.rust-version = "1.85.1"
 package.repository = "https://github.com/sebschmi/template-switch-aligner"
 
 [workspace.dependencies]
-generic_a_star = "8.0.3"
+generic_a_star = "9.0.0"
 clap = { version = "4.6.6", features = ["derive"] }
 serde = "1.0.229"
 compact-genome = "12.5.0"
@@ -52,9 +52,3 @@ codegen-units = 1
 inherits = "release"
 debug-assertions = true
 overflow-checks = true
-
-# TEMPORARY: the unreleased arena version of generic_a_star (sebschmi/generic_a_star, branch main, where it is merged),
-# so that CI can build this branch. It is a patch rather than a dependency, so that inexact-alignment-anchors
-# uses the same generic_a_star. Remove it and require the released version (9.0.0) before merging.
-[patch.crates-io]
-generic_a_star = { git = "https://github.com/sebschmi/generic_a_star", branch = "main" }
