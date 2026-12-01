@@ -37,6 +37,7 @@ pub struct SpecificSecondaryAlignmentCoordinates {
 }
 
 impl AlignmentCoordinates {
+    #[cfg(test)]
     pub fn new_primary(a: usize, b: usize) -> Self {
         Self::Primary(PrimaryAlignmentCoordinates::new(a, b))
     }
@@ -46,20 +47,6 @@ impl AlignmentCoordinates {
         Self::Secondary(SpecificSecondaryAlignmentCoordinates::new(
             ancestor, descendant, ts_kind,
         ))
-    }
-
-    pub fn primary_ordinate_a(&self) -> Option<usize> {
-        match self {
-            Self::Primary(primary) => Some(primary.a()),
-            Self::Secondary { .. } => None,
-        }
-    }
-
-    pub fn primary_ordinate_b(&self) -> Option<usize> {
-        match self {
-            Self::Primary(primary) => Some(primary.b()),
-            Self::Secondary { .. } => None,
-        }
     }
 
     pub fn ts_kind(&self) -> Option<TsKind> {

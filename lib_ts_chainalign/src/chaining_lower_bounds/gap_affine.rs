@@ -1,8 +1,8 @@
 use std::io::{Read, Write};
 
-use generic_a_star::{AStar, AStarNode, cost::AStarCost};
-use log::{debug, trace};
-use multicriteria_dijkstra::MulticriteriaDijkstra;
+use generic_a_star::cost::AStarCost;
+use log::{Level, debug, log_enabled};
+use multicriteria_dijkstra::{MulticriteriaDijkstra, pareto_prune_list::ParetoPruneList};
 
 use crate::{
     alignment::coordinates::PrimaryAlignmentCoordinates,
@@ -167,6 +167,7 @@ impl<Cost: AStarCost> GapAffineLowerBounds<Cost> {
             LowerBoundCostArray::new_from_cost([max_n + 1, max_n + 1], Cost::max_value());
         let mut reached_lower_bounds = 0;
         let total_lower_bounds = (max_n + 1) * (max_n + 1);
+        let mut closed_nodes = 0usize;
 
         let context = windowed_min_mutations_algo::Context::new(
             cost_table,
@@ -174,30 +175,46 @@ impl<Cost: AStarCost> GapAffineLowerBounds<Cost> {
             max_anchor_mutations,
             max_n,
         );
-        let mut a_star = AStar::<_>::new(context);
-        a_star.initialise();
-        a_star
-            .search_until(|_, node| {
-                let lower_bound = &mut lower_bounds[[
-                    node.identifier.coordinates.primary_ordinate_a().unwrap(),
-                    node.identifier.coordinates.primary_ordinate_b().unwrap(),
-                ]];
+        let prune_list = ParetoPruneList::with_domination(context.domination());
+        let mut dijkstra = MulticriteriaDijkstra::with_prune_list(context, prune_list);
+        // Nodes are closed in increasing order of cost, so the first closed node at some coordinates has the lowest cost
+        // of all alignments ending there.
+        // Since every coordinate is reachable, we can stop as soon as all lower bounds are set.
+        dijkstra.search_until(|_, node| {
+            closed_nodes += 1;
+            let lower_bound = &mut lower_bounds[[
+                node.identifier.coordinates.a(),
+                node.identifier.coordinates.b(),
+            ]];
 
-                if *lower_bound == Cost::max_value() {
-                    reached_lower_bounds += 1;
-                    debug_assert!(node.cost() < Cost::max_value());
-                    trace!(
-                        "Reached lower bound {reached_lower_bounds}/{total_lower_bounds} = {:.2}%",
-                        reached_lower_bounds as f64 / total_lower_bounds as f64 * 100.0
-                    );
-                }
+            if *lower_bound == Cost::max_value() {
+                reached_lower_bounds += 1;
+                *lower_bound = node.cost.cost;
+            }
+            debug_assert!(*lower_bound <= node.cost.cost);
 
-                *lower_bound = (*lower_bound).min(node.cost());
+            reached_lower_bounds >= total_lower_bounds
+        });
 
-                reached_lower_bounds >= total_lower_bounds
-            })
-            // This lower bound is disabled in the CLI and the Python bindings (#224).
-            .expect("the windowed min mutations lower bound search does not fill the node arena");
+        if log_enabled!(Level::Debug) {
+            let prune_list = dijkstra.prune_list();
+            let mut front_sizes: Vec<_> = prune_list.iter_front_sizes().collect();
+            front_sizes.sort_unstable();
+            let identifiers = front_sizes.len().max(1);
+            debug!(
+                "Windowed-min-mutations lower bounds: closed nodes {closed_nodes}, inserted nodes {}, identifiers {}, \
+                 front size mean {:.2} p99 {} max {}",
+                prune_list.len(),
+                front_sizes.len(),
+                front_sizes.iter().sum::<usize>() as f64 / identifiers as f64,
+                front_sizes
+                    .get(front_sizes.len() * 99 / 100)
+                    .copied()
+                    .unwrap_or(0),
+                front_sizes.last().copied().unwrap_or(0),
+            );
+        }
+
         let variable_gap2_lower_bounds = LowerBoundCostArray::from_iter((0..=max_n).map(|gap1| {
             (0..=max_n)
                 .map(|gap2| lower_bounds[[gap1, gap2]])
