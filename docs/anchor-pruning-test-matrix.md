@@ -36,8 +36,8 @@ Notes for the CLI:
   and are rejected for `--max-anchor-mutations 0` (#249). m = 0 cells must not pass them.
 * `--inexact-pruning-rules` and `--exact-overlap-diagonal-distance` are rejected unless `--anchor-pruning inexact`.
 * `--no-anchor-domination-pruning` still works as a deprecated alias of `--anchor-pruning none`.
-* The CLI only offers the `max-match-run` lower bound (`windowed-min-mutations` is disabled), so the lower bound kind
-  is not a factor, and the lower-bound part of `drop-guards` has no effect from the CLI. With the bench config
+* The matrix only uses the default `max-match-run` lower bound, so the lower bound kind
+  is not a factor, and the lower-bound part of `drop-guards` has no effect in it. With the bench config
   (`gap_extend <= gap_open`, positive costs), `drop-guards` therefore changes nothing on this data; it can be
   left out of the matrix or kept as a single sanity cell.
 
@@ -94,7 +94,7 @@ lines written by that rule.
 | Pruning mode | `none`, `exact`, `inexact` | `exact` = today's default. |
 | Rule set (inexact) | see below | |
 | `--exact-overlap-diagonal-distance` | 0, 1, 2 | Only for rule sets that contain an `exact-overlap` rule; a separate small sweep. |
-| Lower bound kind | `max-match-run` only | The only one the CLI offers. |
+| Lower bound kind | `max-match-run` only | The default. |
 | Other chaining options | fixed: `--max-chaining-successors 10 --max-exact-cost-function-cost 0 --chaining-closed-list fx-hash-map --chaining-open-list linear-heap` | The choices of `bench`. |
 
 ### Rule sets

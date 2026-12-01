@@ -73,6 +73,12 @@ use lib_tsalign::{
 /// The configuration directory used for all tests, relative to the repository root.
 pub const CONFIG: &str = "test_files/config/chainalign";
 
+/// The default lower bound for inexact chaining (`--inexact-chaining-lower-bound`).
+pub const MAX_MATCH_RUN: &str = "max-match-run";
+
+/// The windowed-min-mutations lower bound for inexact chaining (`--inexact-chaining-lower-bound`).
+pub const WINDOWED_MIN_MUTATIONS: &str = "windowed-min-mutations";
+
 /// A parameter combination: `(k, max_anchor_mutations)`.
 pub type Params = (u32, u8);
 
@@ -103,6 +109,8 @@ pub struct Case {
     pub check_symmetry: bool,
     /// Check that the classic A* aligner with template switches does not find an alignment more expensive than tschainalign.
     pub check_ts_lower_bound: bool,
+    /// The lower bound for inexact chaining, used for the parameter combinations with `max_anchor_mutations >= 1`.
+    pub inexact_lower_bound: &'static str,
 }
 
 impl Case {
@@ -126,7 +134,14 @@ impl Case {
             grid,
             check_symmetry: true,
             check_ts_lower_bound: true,
+            inexact_lower_bound: MAX_MATCH_RUN,
         }
+    }
+
+    /// Use the given lower bound for inexact chaining (`--inexact-chaining-lower-bound`).
+    pub fn with_inexact_lower_bound(mut self, inexact_lower_bound: &'static str) -> Self {
+        self.inexact_lower_bound = inexact_lower_bound;
+        self
     }
 
     pub fn with_grid(mut self, grid: impl IntoIterator<Item = Params>) -> Self {
@@ -250,7 +265,13 @@ pub fn check_case(case: &Case) -> Result<(), String> {
     let mut costs: Vec<(Params, u32, Option<u32>, u32)> = Vec::new();
     for &(k, max_anchor_mutations) in &case.grid {
         let params = format!("k = {k}, max_anchor_mutations = {max_anchor_mutations}");
-        let result = match run_chain(reference, query, k, max_anchor_mutations) {
+        let result = match run_chain_with_lower_bound(
+            reference,
+            query,
+            k,
+            max_anchor_mutations,
+            case.inexact_lower_bound,
+        ) {
             RunOutcome::Success(result) => result,
             other => {
                 violations.push(format!("{params}: {other}"));
@@ -317,7 +338,13 @@ pub fn check_case(case: &Case) -> Result<(), String> {
         // Exact anchors are never pruned.
         // The inexact anchor pruning mode must not fail, and must not decrease the chain cost.
         if !is_exact {
-            let unpruned = run_chain_unpruned(reference, query, k, max_anchor_mutations);
+            let unpruned = run_chain_unpruned_with_lower_bound(
+                reference,
+                query,
+                k,
+                max_anchor_mutations,
+                case.inexact_lower_bound,
+            );
             violations.extend(
                 check_chain_cost_against_unpruned_outcome(&unpruned, &result)
                     .into_iter()
@@ -326,6 +353,7 @@ pub fn check_case(case: &Case) -> Result<(), String> {
                         query,
                         k,
                         max_anchor_mutations,
+                        case.inexact_lower_bound,
                         &unpruned,
                     ))
                     .map(|violation| format!("{params}: {violation}")),
@@ -388,7 +416,13 @@ pub fn check_case(case: &Case) -> Result<(), String> {
             }
             seen_mutations.push(max_anchor_mutations);
 
-            match run_chain(query, reference, k, max_anchor_mutations) {
+            match run_chain_with_lower_bound(
+                query,
+                reference,
+                k,
+                max_anchor_mutations,
+                case.inexact_lower_bound,
+            ) {
                 RunOutcome::Success(result) => {
                     if result.chain_cost != chain_cost {
                         violations.push(format!(
@@ -466,9 +500,17 @@ fn check_inexact_pruning(
     query: &[u8],
     k: u32,
     max_anchor_mutations: u8,
+    inexact_lower_bound: &str,
     unpruned: &RunOutcome,
 ) -> Vec<String> {
-    let result = match run_chain_inexact_pruning(reference, query, k, max_anchor_mutations) {
+    let result = match run_chain_with_pruning(
+        reference,
+        query,
+        k,
+        max_anchor_mutations,
+        "inexact",
+        inexact_lower_bound,
+    ) {
         RunOutcome::Success(result) => result,
         other => return vec![format!("with inexact anchor pruning: {other}")],
     };
@@ -666,7 +708,25 @@ impl std::fmt::Display for RunOutcome {
 
 /// Align with tschainalign.
 pub fn run_chain(reference: &[u8], query: &[u8], k: u32, max_anchor_mutations: u8) -> RunOutcome {
-    run_chain_with_pruning(reference, query, k, max_anchor_mutations, "exact")
+    run_chain_with_lower_bound(reference, query, k, max_anchor_mutations, MAX_MATCH_RUN)
+}
+
+/// Like [`run_chain`], but with the given lower bound for inexact chaining (`--inexact-chaining-lower-bound`).
+pub fn run_chain_with_lower_bound(
+    reference: &[u8],
+    query: &[u8],
+    k: u32,
+    max_anchor_mutations: u8,
+    inexact_lower_bound: &str,
+) -> RunOutcome {
+    run_chain_with_pruning(
+        reference,
+        query,
+        k,
+        max_anchor_mutations,
+        "exact",
+        inexact_lower_bound,
+    )
 }
 
 /// Align with tschainalign without pruning dominated anchors (`--anchor-pruning none`).
@@ -678,7 +738,25 @@ pub fn run_chain_unpruned(
     k: u32,
     max_anchor_mutations: u8,
 ) -> RunOutcome {
-    run_chain_with_pruning(reference, query, k, max_anchor_mutations, "none")
+    run_chain_unpruned_with_lower_bound(reference, query, k, max_anchor_mutations, MAX_MATCH_RUN)
+}
+
+/// Like [`run_chain_unpruned`], but with the given lower bound for inexact chaining (`--inexact-chaining-lower-bound`).
+pub fn run_chain_unpruned_with_lower_bound(
+    reference: &[u8],
+    query: &[u8],
+    k: u32,
+    max_anchor_mutations: u8,
+    inexact_lower_bound: &str,
+) -> RunOutcome {
+    run_chain_with_pruning(
+        reference,
+        query,
+        k,
+        max_anchor_mutations,
+        "none",
+        inexact_lower_bound,
+    )
 }
 
 /// Align with tschainalign with the inexact anchor pruning mode and all its rules (`--anchor-pruning inexact`).
@@ -688,16 +766,24 @@ pub fn run_chain_inexact_pruning(
     k: u32,
     max_anchor_mutations: u8,
 ) -> RunOutcome {
-    run_chain_with_pruning(reference, query, k, max_anchor_mutations, "inexact")
+    run_chain_with_pruning(
+        reference,
+        query,
+        k,
+        max_anchor_mutations,
+        "inexact",
+        MAX_MATCH_RUN,
+    )
 }
 
-/// Align with tschainalign with the given `--anchor-pruning` mode.
+/// Align with tschainalign with the given `--anchor-pruning` mode and `--inexact-chaining-lower-bound`.
 fn run_chain_with_pruning(
     reference: &[u8],
     query: &[u8],
     k: u32,
     max_anchor_mutations: u8,
     anchor_pruning: &str,
+    inexact_lower_bound: &str,
 ) -> RunOutcome {
     let mut args: Vec<String> = [
         "align",
@@ -714,18 +800,23 @@ fn run_chain_with_pruning(
         max_anchor_mutations.to_string(),
     ]);
 
-    let cache = match preprocessed_cache(k, max_anchor_mutations) {
-        Ok(cache) => cache,
-        Err(message) => return RunOutcome::Failure { message },
-    };
+    let cache =
+        match preprocessed_cache_with_lower_bound(k, max_anchor_mutations, inexact_lower_bound) {
+            Ok(cache) => cache,
+            Err(message) => return RunOutcome::Failure { message },
+        };
     args.extend([
         "--cache-directory".to_string(),
         cache.display().to_string(),
         "--force-no-preprocessing".to_string(),
     ]);
-    // Anchor pruning only applies to inexact anchors, and tsalign rejects the option for exact anchors.
+    // Anchor pruning and the inexact lower bound only apply to inexact anchors, and tsalign rejects these options for exact anchors.
     if max_anchor_mutations > 0 {
         args.extend(["--anchor-pruning".to_string(), anchor_pruning.to_string()]);
+        args.extend([
+            "--inexact-chaining-lower-bound".to_string(),
+            inexact_lower_bound.to_string(),
+        ]);
     }
 
     // The chaining with all anchors is slower, and its result is only used as an oracle.
@@ -991,20 +1082,39 @@ fn timeout() -> Duration {
 /// Preprocess the chaining lower bounds for `(k, max_anchor_mutations)` once per test process.
 /// Returns the cache directory, or the reason why preprocessing failed.
 pub fn preprocessed_cache(k: u32, max_anchor_mutations: u8) -> Result<PathBuf, String> {
+    preprocessed_cache_with_lower_bound(k, max_anchor_mutations, MAX_MATCH_RUN)
+}
+
+/// Like [`preprocessed_cache`], but with the given lower bound for inexact chaining (`--inexact-chaining-lower-bound`).
+pub fn preprocessed_cache_with_lower_bound(
+    k: u32,
+    max_anchor_mutations: u8,
+    inexact_lower_bound: &str,
+) -> Result<PathBuf, String> {
     type CacheCell = Arc<OnceLock<Result<PathBuf, String>>>;
-    static CACHES: OnceLock<Mutex<HashMap<Params, CacheCell>>> = OnceLock::new();
+    /// Maps (k, max_anchor_mutations, inexact lower bound) to the cache directory.
+    type Caches = Mutex<HashMap<(u32, u8, String), CacheCell>>;
+    static CACHES: OnceLock<Caches> = OnceLock::new();
+    // The lower bound is only used for inexact anchors.
+    let inexact_lower_bound = if max_anchor_mutations > 0 {
+        inexact_lower_bound
+    } else {
+        MAX_MATCH_RUN
+    };
     let cell = CACHES
         .get_or_init(Default::default)
         .lock()
         .unwrap()
-        .entry((k, max_anchor_mutations))
+        .entry((k, max_anchor_mutations, inexact_lower_bound.to_string()))
         .or_default()
         .clone();
 
     cell.get_or_init(|| {
-        let directory = work_directory().join(format!("cache-{k}-{max_anchor_mutations}"));
+        let directory = work_directory().join(format!(
+            "cache-{k}-{max_anchor_mutations}-{inexact_lower_bound}"
+        ));
         fs::create_dir_all(&directory).unwrap();
-        let args: Vec<String> = vec![
+        let mut args: Vec<String> = vec![
             "preprocess".into(),
             "-l".into(),
             "warn".into(),
@@ -1020,6 +1130,12 @@ pub fn preprocessed_cache(k: u32, max_anchor_mutations: u8) -> Result<PathBuf, S
             max_anchor_mutations.to_string(),
             "256".into(),
         ];
+        if max_anchor_mutations > 0 {
+            args.extend([
+                "--inexact-chaining-lower-bound".into(),
+                inexact_lower_bound.into(),
+            ]);
+        }
         run_tsalign(&args, timeout())
             .map(|()| directory)
             .map_err(|outcome| format!("preprocessing {outcome}"))

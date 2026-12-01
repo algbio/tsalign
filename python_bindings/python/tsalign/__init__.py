@@ -373,8 +373,8 @@ class ChainAligner:
     max_anchor_mutations : int
         The maximum number of mutations in an anchor.  Default: ``0`` (exact anchors).
     inexact_chaining_lower_bound : str, optional
-        The lower bound for inexact anchors.  Only ``"max-match-run"`` (default)
-        is supported; ``"windowed-min-mutations"`` is disabled as in the CLI.
+        The lower bound for inexact anchors: ``"max-match-run"`` (default) or
+        ``"windowed-min-mutations"``, as ``--inexact-chaining-lower-bound`` in the CLI.
         Only for ``max_anchor_mutations >= 1``.
     max_chaining_successors : int
         The maximum number of successors to generate while processing a

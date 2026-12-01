@@ -91,12 +91,9 @@ fn parse_value_enum<T: clap::ValueEnum>(value: &str, name: &str) -> PyResult<T> 
 fn parse_inexact_lower_bound(value: &str) -> PyResult<InexactLowerBoundKind> {
     match value {
         "max-match-run" => Ok(InexactLowerBoundKind::MaxMatchRun),
-        "windowed-min-mutations" => Err(value_error(
-            "inexact_chaining_lower_bound 'windowed-min-mutations' is disabled because it is broken \
-             (as in the CLI); use 'max-match-run'",
-        )),
+        "windowed-min-mutations" => Ok(InexactLowerBoundKind::WindowedMinMutations),
         value => Err(value_error(format!(
-            "invalid inexact_chaining_lower_bound '{value}', expected 'max-match-run'"
+            "invalid inexact_chaining_lower_bound '{value}', expected 'max-match-run' or 'windowed-min-mutations'"
         ))),
     }
 }

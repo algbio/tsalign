@@ -339,6 +339,7 @@ def test_gap_characters_and_range(exact_aligner):
         {"anchor_pruning": "inexact", "inexact_pruning_rules": ["primary-drop-guards", "secondary"]},
         {"anchor_pruning": "inexact", "exact_overlap_diagonal_distance": 2},
         {"inexact_chaining_lower_bound": "max-match-run"},
+        {"inexact_chaining_lower_bound": "windowed-min-mutations"},
         {
             "max_chaining_successors": 3,
             "max_exact_cost_function_cost": 4,
@@ -426,8 +427,6 @@ def test_costs_string_and_config_directory():
             {"max_anchor_mutations": 1, "anchor_pruning": "inexact", "exact_overlap_diagonal_distance": -1},
             "exact_overlap_diagonal_distance",
         ),
-        # Disabled in the CLI because it is broken.
-        ({"max_anchor_mutations": 1, "inexact_chaining_lower_bound": "windowed-min-mutations"}, "disabled"),
         ({"max_anchor_mutations": 1, "inexact_chaining_lower_bound": "foo"}, "inexact_chaining_lower_bound"),
         ({"arena_index": "u16"}, "arena_index"),
         ({"arena_index": "U64"}, "arena_index"),
