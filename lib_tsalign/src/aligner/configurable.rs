@@ -32,7 +32,7 @@ use crate::{
     alignment_result::TSMUncertaintyRangeExtensionMode,
     arena_index::ArenaIndexType,
     config::TemplateSwitchConfig,
-    error::{AlignerInputError, SequenceRole, sequence_from_ascii},
+    error::{AlignerError, SequenceRole, sequence_from_ascii},
 };
 
 use crate::{
@@ -275,7 +275,7 @@ impl<AlphabetType: Alphabet> Aligner<AlphabetType> {
     /// Set the integer type of the node indices of the A* search.
     ///
     /// The default [`ArenaIndexType::U32`] limits the search to `u32::MAX` nodes at the same time.
-    /// If a search needs more, then [`Self::align`] returns [`AlignerInputError::Search`],
+    /// If a search needs more, then [`Self::align`] returns [`AlignerError::Search`],
     /// and the alignment can be repeated with [`ArenaIndexType::U64`], which needs a bit more memory.
     pub fn set_arena_index(&mut self, arena_index: ArenaIndexType) -> &mut Self {
         self.arena_index = arena_index;
@@ -297,11 +297,11 @@ impl<AlphabetType: Alphabet> Aligner<AlphabetType> {
     ///
     /// # Errors
     ///
-    /// Returns [`AlignerInputError::Ts14OutOfRangeNotSupported`] if the [`Ts14OutOfRangeStrategy`] is
+    /// Returns [`AlignerError::Ts14OutOfRangeNotSupported`] if the [`Ts14OutOfRangeStrategy`] is
     /// [`Allow`](Ts14OutOfRangeStrategy::Allow), which the aligner does not support yet.
-    pub fn validate_settings(&self) -> Result<(), AlignerInputError> {
+    pub fn validate_settings(&self) -> Result<(), AlignerError> {
         if self.ts_14_out_of_range_strategy == Ts14OutOfRangeStrategy::Allow {
-            return Err(AlignerInputError::Ts14OutOfRangeNotSupported);
+            return Err(AlignerError::Ts14OutOfRangeNotSupported);
         }
         Ok(())
     }
@@ -320,10 +320,10 @@ impl<AlphabetType: Alphabet> Aligner<AlphabetType> {
     /// # Errors
     ///
     /// Returns an error if the settings are not supported (see [`Self::validate_settings`]),
-    /// or if the inputs are invalid, see [`AlignerInputError`]:
+    /// or if the inputs are invalid, see [`AlignerError`]:
     /// if a sequence contains a character that is not part of the alphabet (after removing the gap characters),
     /// or if the range does not fit the sequences without gap characters.
-    /// Returns [`AlignerInputError::Search`] if the A* search fails, i.e. if it needs more nodes at the same time
+    /// Returns [`AlignerError::Search`] if the A* search fails, i.e. if it needs more nodes at the same time
     /// than the arena index type allows (see [`Self::set_arena_index`]).
     #[allow(
         clippy::too_many_arguments,
@@ -341,7 +341,7 @@ impl<AlphabetType: Alphabet> Aligner<AlphabetType> {
         memory_limit: Option<usize>,
         extend_beyond_range: bool,
         tsm_uncertainty_range_extension_mode: TSMUncertaintyRangeExtensionMode,
-    ) -> Result<AlignmentResult<U64Cost>, AlignerInputError> {
+    ) -> Result<AlignmentResult<U64Cost>, AlignerError> {
         self.validate_settings()?;
         let without_gaps = |sequence: &[u8]| {
             sequence
@@ -406,7 +406,7 @@ impl<AlphabetType: Alphabet> Aligner<AlphabetType> {
     /// if the range does not fit the sequences,
     /// or if `additional_tsm_starts_and_ends` is not empty although the [`Ts14OutOfRangeStrategy`] is
     /// [`Disallow`](Ts14OutOfRangeStrategy::Disallow), such that it would be ignored.
-    /// Returns [`AlignerInputError::Search`] if the A* search fails, see [`Self::align`].
+    /// Returns [`AlignerError::Search`] if the A* search fails, see [`Self::align`].
     #[allow(
         clippy::too_many_arguments,
         reason = "For now, this is the intended API"
@@ -425,7 +425,7 @@ impl<AlphabetType: Alphabet> Aligner<AlphabetType> {
         memory_limit: Option<usize>,
         extend_beyond_range: bool,
         tsm_uncertainty_range_extension_mode: TSMUncertaintyRangeExtensionMode,
-    ) -> Result<AlignmentResult<U64Cost>, AlignerInputError> {
+    ) -> Result<AlignmentResult<U64Cost>, AlignerError> {
         self.validate_settings()?;
         range.validate(reference.len(), query.len())?;
         if self.ts_14_out_of_range_strategy == Ts14OutOfRangeStrategy::Disallow
@@ -434,7 +434,7 @@ impl<AlphabetType: Alphabet> Aligner<AlphabetType> {
                 .is_empty()
                 || !additional_tsm_starts_and_ends.explicit_tsm_ends.is_empty())
         {
-            return Err(AlignerInputError::IgnoredAdditionalExplicitTSMStartsAndEnds);
+            return Err(AlignerError::IgnoredAdditionalExplicitTSMStartsAndEnds);
         }
 
         let data = QueryData {
@@ -457,7 +457,7 @@ impl<AlphabetType: Alphabet> Aligner<AlphabetType> {
     >(
         &self,
         data: QueryData<SubsequenceType>,
-    ) -> Result<AlignmentResult<U64Cost>, AlignerInputError> {
+    ) -> Result<AlignmentResult<U64Cost>, AlignerError> {
         match self.min_length_strategy {
             MinLengthStrategySelector::None => self
                 .align_select_chaining_strategy::<_, NoTemplateSwitchMinLengthStrategy<U64Cost>>(data),
@@ -474,7 +474,7 @@ impl<AlphabetType: Alphabet> Aligner<AlphabetType> {
     >(
         &self,
         data: QueryData<SubsequenceType>,
-    ) -> Result<AlignmentResult<U64Cost>, AlignerInputError> {
+    ) -> Result<AlignmentResult<U64Cost>, AlignerError> {
         match self.chaining_strategy {
             ChainingStrategySelector::None => {
                 self.align_select_total_length_strategy::<_, ML, NoChainingStrategy<U64Cost>>(data)
@@ -494,7 +494,7 @@ impl<AlphabetType: Alphabet> Aligner<AlphabetType> {
     >(
         &self,
         data: QueryData<SubsequenceType>,
-    ) -> Result<AlignmentResult<U64Cost>, AlignerInputError> {
+    ) -> Result<AlignmentResult<U64Cost>, AlignerError> {
         match self.total_length_strategy {
             TotalLengthStrategySelector::None => self
                 .align_select_no_ts_strategy::<_, ML, CH, NoTemplateSwitchTotalLengthStrategy>(
@@ -515,7 +515,7 @@ impl<AlphabetType: Alphabet> Aligner<AlphabetType> {
     >(
         &self,
         data: QueryData<SubsequenceType>,
-    ) -> Result<AlignmentResult<U64Cost>, AlignerInputError> {
+    ) -> Result<AlignmentResult<U64Cost>, AlignerError> {
         if self.no_ts {
             self.align_select_descendant_strategy::<_, ML, CH, TL, MaxTemplateSwitchCountStrategy>(
                 data, 0,
@@ -538,7 +538,7 @@ impl<AlphabetType: Alphabet> Aligner<AlphabetType> {
         &self,
         data: QueryData<SubsequenceType>,
         count_strategy_memory: TC::Memory,
-    ) -> Result<AlignmentResult<U64Cost>, AlignerInputError> {
+    ) -> Result<AlignmentResult<U64Cost>, AlignerError> {
         match self.descendant_strategy {
             DescendantStrategySelector::AllowAny => self
                 .align_select_primary_range_strategy::<_, ML, CH, TL, TC, AnyTemplateSwitchDescendantStrategy>(
@@ -564,7 +564,7 @@ impl<AlphabetType: Alphabet> Aligner<AlphabetType> {
         &self,
         data: QueryData<SubsequenceType>,
         count_strategy_memory: TC::Memory,
-    ) -> Result<AlignmentResult<U64Cost>, AlignerInputError> {
+    ) -> Result<AlignmentResult<U64Cost>, AlignerError> {
         match self.primary_range_strategy {
             PrimaryRangeStrategySelector::Prune => self
                 .align_call::<_, ML, CH, TL, TC, DS, RangePrunePrimaryRangeStrategy>(
@@ -591,7 +591,7 @@ impl<AlphabetType: Alphabet> Aligner<AlphabetType> {
         &self,
         data: QueryData<SubsequenceType>,
         count_strategy_memory: TC::Memory,
-    ) -> Result<AlignmentResult<U64Cost>, AlignerInputError> {
+    ) -> Result<AlignmentResult<U64Cost>, AlignerError> {
         match self.arena_index {
             ArenaIndexType::U32 => self.align_call_with_index::<_, ML, CH, TL, TC, DS, PR, u32>(
                 data,
@@ -622,7 +622,7 @@ impl<AlphabetType: Alphabet> Aligner<AlphabetType> {
         &self,
         data: QueryData<SubsequenceType>,
         count_strategy_memory: TC::Memory,
-    ) -> Result<AlignmentResult<U64Cost>, AlignerInputError> {
+    ) -> Result<AlignmentResult<U64Cost>, AlignerError> {
         Ok(template_switch_distance_a_star_align::<
             AlignmentStrategySelection<
                 AlphabetType,

@@ -7,7 +7,7 @@ use compact_genome::{
 
 use crate::{
     alignment_geometry::{AlignmentCoordinates, InvalidAlignmentRange},
-    error::{AlignerInputError, SequenceRole},
+    error::{AlignerError, SequenceRole},
 };
 
 use super::*;
@@ -18,7 +18,7 @@ fn align(
     query: &[u8],
     range: Option<AlignmentRange>,
     gap_characters: &[u8],
-) -> Result<AlignmentResult<U64Cost>, AlignerInputError> {
+) -> Result<AlignmentResult<U64Cost>, AlignerError> {
     aligner.align(
         "reference",
         reference,
@@ -66,7 +66,7 @@ fn rejects_non_alphabet_characters() {
     assert!(
         matches!(
             error,
-            AlignerInputError::NonAlphabetCharacter {
+            AlignerError::NonAlphabetCharacter {
                 sequence: SequenceRole::Reference,
                 ..
             }
@@ -83,7 +83,7 @@ fn rejects_non_alphabet_characters() {
     assert!(
         matches!(
             error,
-            AlignerInputError::NonAlphabetCharacter {
+            AlignerError::NonAlphabetCharacter {
                 sequence: SequenceRole::Query,
                 ..
             }
@@ -114,7 +114,7 @@ fn rejects_range_outside_of_sequences() {
         assert!(
             matches!(
                 error,
-                AlignerInputError::InvalidRange(InvalidAlignmentRange::OutOfBounds { .. })
+                AlignerError::InvalidRange(InvalidAlignmentRange::OutOfBounds { .. })
             ),
             "{range}: {error:?}"
         );
@@ -132,7 +132,7 @@ fn rejects_range_outside_of_sequences() {
     assert!(
         matches!(
             error,
-            AlignerInputError::InvalidRange(InvalidAlignmentRange::OutOfBounds { .. })
+            AlignerError::InvalidRange(InvalidAlignmentRange::OutOfBounds { .. })
         ),
         "{error:?}"
     );
@@ -150,7 +150,7 @@ fn rejects_range_with_offset_after_limit() {
         assert!(
             matches!(
                 error,
-                AlignerInputError::InvalidRange(InvalidAlignmentRange::OffsetAfterLimit { .. })
+                AlignerError::InvalidRange(InvalidAlignmentRange::OffsetAfterLimit { .. })
             ),
             "{range}: {error:?}"
         );
@@ -166,7 +166,7 @@ fn rejects_unsupported_ts_14_out_of_range() {
 
     assert_eq!(
         aligner.validate_settings(),
-        Err(AlignerInputError::Ts14OutOfRangeNotSupported)
+        Err(AlignerError::Ts14OutOfRangeNotSupported)
     );
     for range in [
         AlignmentRange::new(2, 2, 6, 5),
@@ -174,7 +174,7 @@ fn rejects_unsupported_ts_14_out_of_range() {
         AlignmentRange::new(10, 0, 12, 7),
     ] {
         let error = align(&aligner, b"ACGTACGT", b"ACGACGT", Some(range), &[]).unwrap_err();
-        assert_eq!(error, AlignerInputError::Ts14OutOfRangeNotSupported);
+        assert_eq!(error, AlignerError::Ts14OutOfRangeNotSupported);
     }
 }
 
@@ -251,7 +251,7 @@ fn align_sequences_rejects_invalid_range() {
     assert!(
         matches!(
             error,
-            AlignerInputError::InvalidRange(InvalidAlignmentRange::OutOfBounds { .. })
+            AlignerError::InvalidRange(InvalidAlignmentRange::OutOfBounds { .. })
         ),
         "{error:?}"
     );
@@ -285,7 +285,7 @@ fn align_sequences_rejects_ignored_additional_tsm_starts_and_ends() {
     let error = align_sequences(&aligner).unwrap_err();
     assert_eq!(
         error,
-        AlignerInputError::IgnoredAdditionalExplicitTSMStartsAndEnds
+        AlignerError::IgnoredAdditionalExplicitTSMStartsAndEnds
     );
 }
 
@@ -335,7 +335,7 @@ fn full_arena_is_an_error() {
     let error = align_with(ArenaIndexType::U16).unwrap_err();
     assert_eq!(
         error,
-        AlignerInputError::Search(generic_a_star::AStarError::ArenaFull(
+        AlignerError::Search(generic_a_star::AStarError::ArenaFull(
             generic_a_star::arena::ArenaFullError {
                 capacity: 65_535,
                 index_type: "u16"

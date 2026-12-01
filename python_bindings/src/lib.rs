@@ -8,7 +8,7 @@ use lib_tsalign::{
     alignment_result::{AlignmentResult, TSMUncertaintyRangeExtensionMode},
     arena_index::ArenaIndexType,
     costs::U64Cost,
-    error::AlignerInputError,
+    error::AlignerError,
 };
 use lib_tsshow::plain_text::show_template_switches;
 use pyo3::{
@@ -212,7 +212,7 @@ impl TSAligner {
                 TSMUncertaintyRangeExtensionMode::EqualCostIgnoreGeometry,
             )
             .map_err(|error| match error {
-                AlignerInputError::Search(error) => search_error(&error, self.arena_index),
+                AlignerError::Search(error) => search_error(&error, self.arena_index),
                 error => PyValueError::new_err(error.to_string()),
             })?;
 

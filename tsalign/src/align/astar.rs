@@ -6,7 +6,7 @@ use compact_genome::interface::{alphabet::Alphabet, sequence::GenomeSequence};
 use lib_tsalign::{
     Aligner, aligner::configurable::PrimaryRangeStrategySelector,
     aligner::ts_14_out_of_range::AdditionalExplicitTSMStartsAndEnds,
-    alignment_geometry::AlignmentRange, error::AlignerInputError,
+    alignment_geometry::AlignmentRange, error::AlignerError,
 };
 use log::info;
 
@@ -73,7 +73,7 @@ pub fn align_a_star_template_switch_distance<
             cli.a_star.ts_uncertainty_range_extension_mode,
         )
         .map_err(|error| match error {
-            AlignerInputError::Search(error) => search_error(&error, cli.common.arena_index),
+            AlignerError::Search(error) => search_error(&error, cli.common.arena_index),
             error => anyhow!(error),
         })?;
     info!("Finished aligning");

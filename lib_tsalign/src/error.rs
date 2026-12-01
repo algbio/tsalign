@@ -79,11 +79,15 @@ impl std::fmt::Display for SequenceRole {
     }
 }
 
-/// A reason why [`Aligner::align`](crate::Aligner::align) or
-/// [`Aligner::align_sequences`](crate::Aligner::align_sequences) fails:
-/// the inputs are invalid, or the A* search failed ([`Self::Search`]).
+/// An error of the [`Aligner`](crate::Aligner).
+///
+/// It is returned by [`Aligner::align`](crate::Aligner::align),
+/// [`Aligner::align_sequences`](crate::Aligner::align_sequences) and
+/// [`Aligner::validate_settings`](crate::Aligner::validate_settings):
+/// the input sequences, the alignment range or the settings are invalid,
+/// or the A* search failed ([`Self::Search`]).
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
-pub enum AlignerInputError {
+pub enum AlignerError {
     /// A sequence contains a character that is not part of the alphabet of the aligner.
     #[error("{} contains non-alphabet character: {error}", .sequence.capitalised())]
     NonAlphabetCharacter {
@@ -130,16 +134,16 @@ pub enum AlignerInputError {
 
 /// Convert an ASCII sequence into a sequence of the given alphabet.
 ///
-/// Returns [`AlignerInputError::NonAlphabetCharacter`] if the sequence contains a character that is not part of the alphabet.
+/// Returns [`AlignerError::NonAlphabetCharacter`] if the sequence contains a character that is not part of the alphabet.
 pub fn sequence_from_ascii<AlphabetType: compact_genome::interface::alphabet::Alphabet>(
     sequence: SequenceRole,
     ascii: &[u8],
 ) -> std::result::Result<
     compact_genome::implementation::vec_sequence::VectorGenome<AlphabetType>,
-    AlignerInputError,
+    AlignerError,
 > {
     use compact_genome::interface::sequence::OwnedGenomeSequence;
 
     compact_genome::implementation::vec_sequence::VectorGenome::from_slice_u8(ascii)
-        .map_err(|error| AlignerInputError::NonAlphabetCharacter { sequence, error })
+        .map_err(|error| AlignerError::NonAlphabetCharacter { sequence, error })
 }
