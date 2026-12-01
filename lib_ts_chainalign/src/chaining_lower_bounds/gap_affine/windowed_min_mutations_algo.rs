@@ -1,237 +1,294 @@
 //! The algorithm for computing lower bounds for the case where the anchors are inexact matches.
+//!
+//! This is a multicriteria Dijkstra with a [`ParetoPruneList`](multicriteria_dijkstra::pareto_prune_list::ParetoPruneList).
+//! A node is an anchor-free alignment of two prefixes, identified by its end coordinates.
+//! Its cost consists of the alignment cost, the [`HistoryProfile`] and the gap type of its last operation.
+//!
+//! # Domination
+//!
+//! A node `x` dominates a node `y` at the same coordinates if every anchor-free continuation of `y`
+//! is also an anchor-free continuation of `x`, and costs at most as much after `x` as after `y`.
+//! * If the profile of `x` is component-wise smaller than or equal to the profile of `y`,
+//!   then every anchor-free continuation of `y` is an anchor-free continuation of `x`
+//!   (see the [profile module](crate::alignment_history::profile)).
+//! * The cost of a continuation differs only in its first operation, since afterwards both nodes have the same gap type.
+//!   The first operation is at most `|gap_open - gap_extend|` more expensive after `x`,
+//!   namely if it extends the gap of `y` (if `gap_open > gap_extend`) or the gap of `x` (if `gap_extend > gap_open`).
+//!
+//! So `x` dominates `y` if its profile is component-wise smaller or equal,
+//! and its cost plus this penalty is at most the cost of `y` (see [`NodeCost::dominates`]).
+//!
+//! # Order
+//!
+//! The open nodes are processed in increasing order of the alignment cost and then of the sum of the profile entries
+//! (see [`NodeCost::key`]).
+//! This is a linear extension of the domination relation that is monotone along the edges if all costs are positive,
+//! so the search is label-setting: no closed node is dominated by a node that is found later.
+//! Since the cost is the first criterion of the order, the first closed node at some coordinates
+//! has the minimum cost of all anchor-free alignments ending there, which is the lower bound.
 
 use std::fmt::Display;
 
-use generic_a_star::{AStarContext, AStarIdentifier, AStarNode, cost::AStarCost, reset::Reset};
+use generic_a_star::cost::AStarCost;
+use multicriteria_dijkstra::{
+    MulticriteriaDijkstraContext,
+    node::{MulticriteriaDijkstraCost, MulticriteriaDijkstraIdentifier, MulticriteriaDijkstraNode},
+    pareto_prune_list::ParetoCost,
+    prune_list::{IndexedNode, NodeWithIsTarget, NodeWithOptionalPredecessorAndIsTarget},
+};
 
 use crate::{
-    alignment::{GapType, coordinates::AlignmentCoordinates},
+    alignment::{GapType, coordinates::PrimaryAlignmentCoordinates},
     alignment_history::{
         history_alignment_operations::AlignmentHistoryOperation,
         profile::{HistoryProfile, HistoryProfileParameters},
     },
     costs::GapAffineCosts,
+    gap_fill::max_match_run::alignment_search::SuccessorOutput,
 };
+
+#[cfg(test)]
+mod tests;
 
 pub struct Context<'a, Cost> {
     costs: &'a GapAffineCosts<Cost>,
     history_parameters: HistoryProfileParameters,
+    /// `max(0, gap_open - gap_extend)`.
+    reopen_penalty: Cost,
+    /// `max(0, gap_extend - gap_open)`.
+    extend_penalty: Cost,
     max_n: usize,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub struct Node<Cost> {
     pub identifier: Identifier,
-    pub cost: Cost,
+    pub cost: NodeCost<Cost>,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
 pub struct Identifier {
-    pub coordinates: AlignmentCoordinates,
-    pub history: HistoryProfile,
-    gap_type: GapType,
+    pub coordinates: PrimaryAlignmentCoordinates,
 }
 
-impl<'a, Cost> Context<'a, Cost> {
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub struct NodeCost<Cost> {
+    pub cost: Cost,
+    profile: HistoryProfile,
+    gap_type: GapType,
+    /// `max(0, gap_open - gap_extend)`, the same for all nodes.
+    reopen_penalty: Cost,
+    /// `max(0, gap_extend - gap_open)`, the same for all nodes.
+    extend_penalty: Cost,
+}
+
+impl<'a, Cost: AStarCost> Context<'a, Cost> {
     pub fn new(
         costs: &'a GapAffineCosts<Cost>,
         anchor_k: u8,
         max_anchor_mutations: u8,
         max_n: usize,
     ) -> Self {
+        let (reopen_penalty, extend_penalty) = if costs.gap_open >= costs.gap_extend {
+            (costs.gap_open - costs.gap_extend, Cost::zero())
+        } else {
+            (Cost::zero(), costs.gap_extend - costs.gap_open)
+        };
+
         Self {
             costs,
             history_parameters: HistoryProfileParameters::new(anchor_k, max_anchor_mutations),
+            reopen_penalty,
+            extend_penalty,
             max_n,
+        }
+    }
+
+    #[inline]
+    fn node(
+        &self,
+        coordinates: PrimaryAlignmentCoordinates,
+        cost: Cost,
+        profile: HistoryProfile,
+        gap_type: GapType,
+    ) -> Node<Cost> {
+        Node {
+            identifier: Identifier { coordinates },
+            cost: NodeCost {
+                cost,
+                profile,
+                gap_type,
+                reopen_penalty: self.reopen_penalty,
+                extend_penalty: self.extend_penalty,
+            },
         }
     }
 }
 
-impl<Cost: AStarCost> AStarContext for Context<'_, Cost> {
+impl<Cost: AStarCost> MulticriteriaDijkstraContext for Context<'_, Cost> {
     type Node = Node<Cost>;
 
-    fn create_root(&self) -> Self::Node {
-        Node {
-            identifier: Identifier {
-                coordinates: AlignmentCoordinates::new_primary(0, 0),
-                history: HistoryProfile::empty(),
-                gap_type: GapType::None,
-            },
-            cost: Cost::zero(),
-        }
+    fn generate_root_nodes(&self, output: &mut impl Extend<NodeWithIsTarget<Self::Node>>) {
+        output.extend(std::iter::once(NodeWithIsTarget {
+            node: self.node(
+                PrimaryAlignmentCoordinates::new(0, 0),
+                Cost::zero(),
+                HistoryProfile::empty(),
+                GapType::None,
+            ),
+            // There are no targets, the search stops when the whole matrix is filled.
+            is_target: false,
+        }));
     }
 
-    fn generate_successors(&mut self, node: &Self::Node, output: &mut impl Extend<Self::Node>) {
+    #[inline]
+    fn generate_successors<Index: Copy>(
+        &self,
+        IndexedNode { node, index }: IndexedNode<Self::Node, Index>,
+        output: &mut impl Extend<NodeWithOptionalPredecessorAndIsTarget<Self::Node, Index>>,
+    ) {
+        let output = &mut SuccessorOutput {
+            output,
+            predecessor_index: index,
+        };
         let Node {
-            identifier:
-                Identifier {
-                    coordinates,
-                    history,
+            identifier: Identifier { coordinates },
+            cost:
+                NodeCost {
+                    cost,
+                    profile,
                     gap_type,
+                    ..
                 },
-            cost,
         } = node;
-        let end = AlignmentCoordinates::new_primary(self.max_n, self.max_n);
+        let end = PrimaryAlignmentCoordinates::new(self.max_n, self.max_n);
+        let history_parameters = self.history_parameters;
 
-        if coordinates.can_increment_both(end, None) {
-            if let Some(history) =
-                history.try_extend(AlignmentHistoryOperation::Match, self.history_parameters)
+        if coordinates.can_increment_both_primary(end) {
+            if let Some(profile) =
+                profile.try_extend(AlignmentHistoryOperation::Match, history_parameters)
             {
-                // Match
-                let new_cost = *cost;
-                output.extend(std::iter::once(Node {
-                    identifier: Identifier {
-                        coordinates: coordinates.increment_both(),
-                        history,
-                        gap_type: GapType::None,
-                    },
-                    cost: new_cost,
-                }));
+                output.extend(std::iter::once(self.node(
+                    coordinates.increment_both(1),
+                    cost,
+                    profile,
+                    GapType::None,
+                )));
             }
 
-            if let Some(history) = history.try_extend(
-                AlignmentHistoryOperation::Substitution,
-                self.history_parameters,
-            ) {
-                // Substitution
-                let new_cost = *cost + self.costs.substitution;
-                output.extend(std::iter::once(Node {
-                    identifier: Identifier {
-                        coordinates: coordinates.increment_both(),
-                        history,
-                        gap_type: GapType::None,
-                    },
-                    cost: new_cost,
-                }));
+            if let Some(profile) =
+                profile.try_extend(AlignmentHistoryOperation::Substitution, history_parameters)
+            {
+                output.extend(std::iter::once(self.node(
+                    coordinates.increment_both(1),
+                    cost + self.costs.substitution,
+                    profile,
+                    GapType::None,
+                )));
             }
         }
 
-        if coordinates.can_increment_a_or_ancestor(end, None) {
-            if let Some(history) =
-                history.try_extend(AlignmentHistoryOperation::GapInB, self.history_parameters)
-            {
-                // Gap in b
-                let new_cost = *cost
-                    + match gap_type {
-                        GapType::InB => self.costs.gap_extend,
-                        _ => self.costs.gap_open,
-                    };
-                output.extend(std::iter::once(Node {
-                    identifier: Identifier {
-                        coordinates: coordinates.increment_a(),
-                        history,
-                        gap_type: GapType::InB,
-                    },
-                    cost: new_cost,
-                }));
-            }
+        if coordinates.can_increment_a_primary(end)
+            && let Some(profile) =
+                profile.try_extend(AlignmentHistoryOperation::GapInB, history_parameters)
+        {
+            output.extend(std::iter::once(self.node(
+                coordinates.increment_a(),
+                cost + match gap_type {
+                    GapType::InB => self.costs.gap_extend,
+                    _ => self.costs.gap_open,
+                },
+                profile,
+                GapType::InB,
+            )));
         }
 
-        if coordinates.can_increment_b_or_descendant(end, None) {
-            if let Some(history) =
-                history.try_extend(AlignmentHistoryOperation::GapInA, self.history_parameters)
-            {
-                // Gap in a
-                let new_cost = *cost
-                    + match gap_type {
-                        GapType::InA => self.costs.gap_extend,
-                        _ => self.costs.gap_open,
-                    };
-                output.extend(std::iter::once(Node {
-                    identifier: Identifier {
-                        coordinates: coordinates.increment_b(),
-                        history,
-                        gap_type: GapType::InA,
-                    },
-                    cost: new_cost,
-                }));
-            }
+        if coordinates.can_increment_b_primary(end)
+            && let Some(profile) =
+                profile.try_extend(AlignmentHistoryOperation::GapInA, history_parameters)
+        {
+            output.extend(std::iter::once(self.node(
+                coordinates.increment_b(),
+                cost + match gap_type {
+                    GapType::InA => self.costs.gap_extend,
+                    _ => self.costs.gap_open,
+                },
+                profile,
+                GapType::InA,
+            )));
         }
     }
 
     fn is_target(&self, _node: &Self::Node) -> bool {
-        // Run until whole matrix is filled
+        // There are no targets, the search stops when the whole matrix is filled.
         false
     }
-
-    fn cost_limit(&self) -> Option<<Self::Node as generic_a_star::AStarNode>::Cost> {
-        None
-    }
-
-    fn memory_limit(&self) -> Option<usize> {
-        None
-    }
 }
 
-impl<Cost> Reset for Context<'_, Cost> {
-    fn reset(&mut self) {
-        unimplemented!()
-    }
-}
-
-impl<Cost: AStarCost> AStarNode for Node<Cost> {
+impl<Cost: AStarCost> MulticriteriaDijkstraNode for Node<Cost> {
     type Identifier = Identifier;
 
-    type EdgeType = ();
-
-    type Cost = Cost;
+    type Cost = NodeCost<Cost>;
 
     fn identifier(&self) -> &Self::Identifier {
         &self.identifier
     }
 
-    fn cost(&self) -> Self::Cost {
-        self.cost
+    fn cost(&self) -> &Self::Cost {
+        &self.cost
     }
+}
 
-    fn a_star_lower_bound(&self) -> Self::Cost {
-        Cost::zero()
+impl MulticriteriaDijkstraIdentifier for Identifier {}
+
+impl<Cost: AStarCost> MulticriteriaDijkstraCost for NodeCost<Cost> {
+    /// Returns true if this node dominates the other node, see the [module documentation](self).
+    #[inline]
+    fn dominates(&self, other: &Self) -> bool {
+        let mut penalty = Cost::zero();
+        if self.gap_type != other.gap_type {
+            // At most one of the two penalties is non-zero.
+            if other.gap_type != GapType::None {
+                // The other node may extend its gap where this node has to open one.
+                penalty += self.reopen_penalty;
+            }
+            if self.gap_type != GapType::None {
+                // This node may have to extend its gap where the other node can open one.
+                penalty += self.extend_penalty;
+            }
+        }
+
+        self.cost + penalty <= other.cost && self.profile.is_componentwise_le(&other.profile)
     }
+}
 
-    fn secondary_maximisable_score(&self) -> usize {
-        0
-    }
+impl<Cost: AStarCost> ParetoCost for NodeCost<Cost> {
+    type Key = (Cost, u16, bool);
 
-    fn predecessor(&self) -> Option<&Self::Identifier> {
-        // Backtracking not supported
-        None
-    }
-
-    fn predecessor_edge_type(&self) -> Option<Self::EdgeType> {
-        // Backtracking not supported
-        None
+    /// Orders by cost, then by the sum of the profile entries, and then nodes in a gap first.
+    ///
+    /// The last criterion orders nodes with equal cost and profile such that the dominating ones come first
+    /// if `gap_extend <= gap_open`.
+    #[inline]
+    fn key(&self) -> Self::Key {
+        (
+            self.cost,
+            self.profile.entry_sum(),
+            self.gap_type == GapType::None,
+        )
     }
 }
 
 impl<Cost: Display> Display for Node<Cost> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}: {}", self.identifier, self.cost)
-    }
-}
-
-impl Display for Identifier {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "({}, {}, {}, {})",
-            self.coordinates.primary_ordinate_a().unwrap(),
-            self.coordinates.primary_ordinate_b().unwrap(),
-            self.history,
-            self.gap_type,
+            "({}, {}, {}, {}): {}",
+            self.identifier.coordinates.a(),
+            self.identifier.coordinates.b(),
+            self.cost.profile,
+            self.cost.gap_type,
+            self.cost.cost,
         )
     }
 }
-
-impl<Cost: Ord> PartialOrd for Node<Cost> {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl<Cost: Ord> Ord for Node<Cost> {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.cost.cmp(&other.cost)
-    }
-}
-
-impl AStarIdentifier for Identifier {}

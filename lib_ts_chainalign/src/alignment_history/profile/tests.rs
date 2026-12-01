@@ -455,3 +455,34 @@ fn largest_entries() {
     assert!(mutated.is_componentwise_le(&large));
     assert!(!large.is_componentwise_le(&mutated));
 }
+
+/// [`HistoryProfile::entry_sum`] is the sum of the entries, and it is strictly smaller for a strictly dominating profile.
+#[test]
+fn entry_sum() {
+    let mut rng = Rng(0x0005_1224);
+    for (anchor_k, max_anchor_mutations) in all_supported_parameters() {
+        let reached = random_walk(anchor_k, max_anchor_mutations, &mut rng, 200);
+        for (profile, (len_a, len_b)) in &reached {
+            assert_eq!(
+                usize::from(profile.entry_sum()),
+                len_a.iter().chain(len_b).sum::<usize>(),
+                "{profile} k = {anchor_k} m = {max_anchor_mutations}"
+            );
+        }
+        for _ in 0..500 {
+            let (p, _) = &reached[(rng.next() % reached.len() as u64) as usize];
+            let (q, _) = &reached[(rng.next() % reached.len() as u64) as usize];
+            if p.is_componentwise_le(q) && p != q {
+                assert!(p.entry_sum() < q.entry_sum(), "{p} < {q}");
+            }
+        }
+    }
+
+    // The largest possible sum does not overflow.
+    let parameters = HistoryProfileParameters::new(127, 3);
+    let mut profile = HistoryProfile::empty();
+    for _ in 0..126 {
+        profile = profile.try_extend(Match, parameters).unwrap();
+    }
+    assert_eq!(profile.entry_sum(), 8 * 126);
+}

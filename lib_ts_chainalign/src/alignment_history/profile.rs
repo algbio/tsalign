@@ -186,18 +186,27 @@ impl HistoryProfile {
     /// Then every continuation that is anchor-free after `other` is also anchor-free after this profile,
     /// see the [module documentation](self).
     /// Both profiles must use the same parameters.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "domination test for the planned Pareto prune list (issue #224)"
-        )
-    )]
+    #[inline]
     pub fn is_componentwise_le(&self, other: &Self) -> bool {
         // All bytes are below 128, so each byte of `other | HIGH_BITS` is larger than the corresponding byte of `self`,
         // and the subtraction does not borrow across bytes.
         // The highest bit of a byte of the difference is set if and only if the byte of `other` is at least the byte of `self`.
         ((other.lens | HIGH_BITS) - self.lens) & HIGH_BITS == HIGH_BITS
+    }
+
+    /// Returns the sum of all entries of the profile.
+    ///
+    /// If this profile is component-wise smaller than or equal to another profile, but not equal,
+    /// then its sum is strictly smaller.
+    /// A match increases the sum, so the sum orders the nodes of a search with equal cost
+    /// such that dominating nodes come first.
+    #[inline]
+    pub fn entry_sum(&self) -> u16 {
+        // Sum adjacent bytes into four 16-bit lanes of at most `2 * 127`,
+        // and then sum the lanes into the highest lane with a multiplication.
+        const LOW_BYTES: u64 = 0x00ff_00ff_00ff_00ff;
+        let pairs = (self.lens & LOW_BYTES) + ((self.lens >> 8) & LOW_BYTES);
+        (pairs.wrapping_mul(0x0001_0001_0001_0001) >> 48) as u16
     }
 
     /// Returns the entries `len_a(0..=M)` of the profile.
