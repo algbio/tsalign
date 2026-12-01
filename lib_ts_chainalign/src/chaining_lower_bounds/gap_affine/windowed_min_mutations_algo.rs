@@ -16,7 +16,12 @@
 //!   namely if it extends the gap of `y` (if `gap_open > gap_extend`) or the gap of `x` (if `gap_extend > gap_open`).
 //!
 //! So `x` dominates `y` if its profile is component-wise smaller or equal,
-//! and its cost plus this penalty is at most the cost of `y` (see [`NodeCost::dominates`]).
+//! and its cost plus this penalty is at most the cost of `y` (see [`NodeDomination`]).
+//!
+//! The penalty depends on the gap costs, which are the same for all nodes.
+//! Hence, they are not stored in the nodes, but in the [`NodeDomination`] relation that is given to the
+//! [`ParetoPruneList`](multicriteria_dijkstra::pareto_prune_list::ParetoPruneList) at construction
+//! (see [`Context::domination`]).
 //!
 //! # Order
 //!
@@ -32,7 +37,10 @@ use std::fmt::Display;
 use generic_a_star::cost::AStarCost;
 use multicriteria_dijkstra::{
     MulticriteriaDijkstraContext,
-    node::{MulticriteriaDijkstraCost, MulticriteriaDijkstraIdentifier, MulticriteriaDijkstraNode},
+    node::{
+        DominationRelation, MulticriteriaDijkstraCost, MulticriteriaDijkstraIdentifier,
+        MulticriteriaDijkstraNode,
+    },
     pareto_prune_list::ParetoCost,
     prune_list::{IndexedNode, NodeWithIsTarget, NodeWithOptionalPredecessorAndIsTarget},
 };
@@ -53,10 +61,7 @@ mod tests;
 pub struct Context<'a, Cost> {
     costs: &'a GapAffineCosts<Cost>,
     history_parameters: HistoryProfileParameters,
-    /// `max(0, gap_open - gap_extend)`.
-    reopen_penalty: Cost,
-    /// `max(0, gap_extend - gap_open)`.
-    extend_penalty: Cost,
+    domination: NodeDomination<Cost>,
     max_n: usize,
 }
 
@@ -76,9 +81,16 @@ pub struct NodeCost<Cost> {
     pub cost: Cost,
     profile: HistoryProfile,
     gap_type: GapType,
-    /// `max(0, gap_open - gap_extend)`, the same for all nodes.
+}
+
+/// The domination relation of the nodes, see the [module documentation](self).
+///
+/// It depends on the gap costs, which are the same for all nodes.
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub struct NodeDomination<Cost> {
+    /// `max(0, gap_open - gap_extend)`.
     reopen_penalty: Cost,
-    /// `max(0, gap_extend - gap_open)`, the same for all nodes.
+    /// `max(0, gap_extend - gap_open)`.
     extend_penalty: Cost,
 }
 
@@ -89,19 +101,17 @@ impl<'a, Cost: AStarCost> Context<'a, Cost> {
         max_anchor_mutations: u8,
         max_n: usize,
     ) -> Self {
-        let (reopen_penalty, extend_penalty) = if costs.gap_open >= costs.gap_extend {
-            (costs.gap_open - costs.gap_extend, Cost::zero())
-        } else {
-            (Cost::zero(), costs.gap_extend - costs.gap_open)
-        };
-
         Self {
             costs,
             history_parameters: HistoryProfileParameters::new(anchor_k, max_anchor_mutations),
-            reopen_penalty,
-            extend_penalty,
+            domination: NodeDomination::new(costs),
             max_n,
         }
+    }
+
+    /// The domination relation of the nodes, for the [`ParetoPruneList`](multicriteria_dijkstra::pareto_prune_list::ParetoPruneList).
+    pub fn domination(&self) -> NodeDomination<Cost> {
+        self.domination
     }
 
     #[inline]
@@ -118,8 +128,6 @@ impl<'a, Cost: AStarCost> Context<'a, Cost> {
                 cost,
                 profile,
                 gap_type,
-                reopen_penalty: self.reopen_penalty,
-                extend_penalty: self.extend_penalty,
             },
         }
     }
@@ -158,7 +166,6 @@ impl<Cost: AStarCost> MulticriteriaDijkstraContext for Context<'_, Cost> {
                     cost,
                     profile,
                     gap_type,
-                    ..
                 },
         } = node;
         let end = PrimaryAlignmentCoordinates::new(self.max_n, self.max_n);
@@ -241,24 +248,69 @@ impl<Cost: AStarCost> MulticriteriaDijkstraNode for Node<Cost> {
 
 impl MulticriteriaDijkstraIdentifier for Identifier {}
 
+impl<Cost: AStarCost> NodeDomination<Cost> {
+    pub fn new(costs: &GapAffineCosts<Cost>) -> Self {
+        let (reopen_penalty, extend_penalty) = if costs.gap_open >= costs.gap_extend {
+            (costs.gap_open - costs.gap_extend, Cost::zero())
+        } else {
+            (Cost::zero(), costs.gap_extend - costs.gap_open)
+        };
+
+        Self {
+            reopen_penalty,
+            extend_penalty,
+        }
+    }
+}
+
+/// The relation for unknown gap costs: nodes with different gap types never dominate each other.
+///
+/// This is required by the [`ParetoPruneList`](multicriteria_dijkstra::pareto_prune_list::ParetoPruneList),
+/// but the search always uses the relation for the actual gap costs (see [`Context::domination`]).
+impl<Cost: AStarCost> Default for NodeDomination<Cost> {
+    fn default() -> Self {
+        Self {
+            reopen_penalty: Cost::max_value(),
+            extend_penalty: Cost::max_value(),
+        }
+    }
+}
+
+impl<Cost: AStarCost> DominationRelation<NodeCost<Cost>> for NodeDomination<Cost> {
+    /// Returns true if node cost `x` dominates node cost `y`, see the [module documentation](self).
+    #[inline]
+    fn dominates(&self, x: &NodeCost<Cost>, y: &NodeCost<Cost>) -> bool {
+        let penalty = if x.gap_type == y.gap_type {
+            Cost::zero()
+        } else {
+            // `y` may extend its gap where `x` has to open one.
+            let reopen_penalty = if y.gap_type != GapType::None {
+                self.reopen_penalty
+            } else {
+                Cost::zero()
+            };
+            // `x` may have to extend its gap where `y` can open one.
+            let extend_penalty = if x.gap_type != GapType::None {
+                self.extend_penalty
+            } else {
+                Cost::zero()
+            };
+            // At most one of the two penalties is non-zero, except for the default relation.
+            reopen_penalty.max(extend_penalty)
+        };
+
+        x.cost.saturating_add(&penalty) <= y.cost && x.profile.is_componentwise_le(&y.profile)
+    }
+}
+
 impl<Cost: AStarCost> MulticriteriaDijkstraCost for NodeCost<Cost> {
-    /// Returns true if this node dominates the other node, see the [module documentation](self).
+    /// Returns true if this node dominates the other node without knowing the gap costs.
+    ///
+    /// This is the [default](NodeDomination::default) relation, in which nodes with different gap types never dominate each other.
+    /// The search uses [`NodeDomination`] for the actual gap costs instead.
     #[inline]
     fn dominates(&self, other: &Self) -> bool {
-        let mut penalty = Cost::zero();
-        if self.gap_type != other.gap_type {
-            // At most one of the two penalties is non-zero.
-            if other.gap_type != GapType::None {
-                // The other node may extend its gap where this node has to open one.
-                penalty += self.reopen_penalty;
-            }
-            if self.gap_type != GapType::None {
-                // This node may have to extend its gap where the other node can open one.
-                penalty += self.extend_penalty;
-            }
-        }
-
-        self.cost + penalty <= other.cost && self.profile.is_componentwise_le(&other.profile)
+        NodeDomination::default().dominates(self, other)
     }
 }
 

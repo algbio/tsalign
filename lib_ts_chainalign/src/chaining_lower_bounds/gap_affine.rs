@@ -175,10 +175,8 @@ impl<Cost: AStarCost> GapAffineLowerBounds<Cost> {
             max_anchor_mutations,
             max_n,
         );
-        let mut dijkstra = MulticriteriaDijkstra::<
-            ParetoPruneList<windowed_min_mutations_algo::Node<Cost>>,
-            _,
-        >::new(context);
+        let prune_list = ParetoPruneList::with_domination(context.domination());
+        let mut dijkstra = MulticriteriaDijkstra::with_prune_list(context, prune_list);
         // Nodes are closed in increasing order of cost, so the first closed node at some coordinates has the lowest cost
         // of all alignments ending there.
         // Since every coordinate is reachable, we can stop as soon as all lower bounds are set.

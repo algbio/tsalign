@@ -4,9 +4,9 @@ use std::{
 };
 
 use generic_a_star::cost::{AStarCost, U32Cost};
-use multicriteria_dijkstra::node::MulticriteriaDijkstraCost;
+use multicriteria_dijkstra::node::{DominationRelation, MulticriteriaDijkstraCost};
 
-use super::Context;
+use super::{Context, NodeDomination};
 use crate::{
     alignment::{GapType, coordinates::PrimaryAlignmentCoordinates},
     alignment_history::{
@@ -78,10 +78,59 @@ fn domination_penalty_matches_definition() {
                                 y_gap,
                             );
                             assert_eq!(
-                                x.cost.dominates(&y.cost),
+                                context.domination().dominates(&x.cost, &y.cost),
                                 i64::from(x_cost) + penalty <= i64::from(y_cost),
                                 "open {gap_open} extend {gap_extend}: x = {x} y = {y}"
                             );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The context-free relation of [`MulticriteriaDijkstraCost::dominates`] (the default [`NodeDomination`])
+/// lets only nodes with the same gap type dominate each other, and then agrees with the relation for any gap costs.
+/// So it is implied by the relation for any gap costs.
+#[test]
+fn context_free_domination_is_implied_by_relation_with_gap_costs() {
+    let profile = HistoryProfile::empty();
+    let context_free = NodeDomination::<U32Cost>::default();
+    for gap_open in 0..4 {
+        for gap_extend in 0..4 {
+            let costs = costs(1, gap_open, gap_extend);
+            let context = Context::new(&costs, 5, 1, 10);
+            for x_gap in GAP_TYPES {
+                for y_gap in GAP_TYPES {
+                    for x_cost in 0..8 {
+                        for y_cost in 0..8 {
+                            let coordinates = PrimaryAlignmentCoordinates::new(1, 1);
+                            let x = context.node(
+                                coordinates,
+                                U32Cost::from_primitive(x_cost),
+                                profile,
+                                x_gap,
+                            );
+                            let y = context.node(
+                                coordinates,
+                                U32Cost::from_primitive(y_cost),
+                                profile,
+                                y_gap,
+                            );
+                            let expected = x_gap == y_gap && x_cost <= y_cost;
+                            assert_eq!(x.cost.dominates(&y.cost), expected, "x = {x} y = {y}");
+                            assert_eq!(
+                                context_free.dominates(&x.cost, &y.cost),
+                                expected,
+                                "x = {x} y = {y}"
+                            );
+                            if expected {
+                                assert!(
+                                    context.domination().dominates(&x.cost, &y.cost),
+                                    "open {gap_open} extend {gap_extend}: x = {x} y = {y}"
+                                );
+                            }
                         }
                     }
                 }
