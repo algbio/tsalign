@@ -3,8 +3,10 @@
 //!
 //! The parameter combinations with inexact anchors of a selection of the files of `chain_test_files` are run through
 //! all checks of [`chain_common`] (the exact anchors do not use the inexact lower bound).
-//! Additionally, the chain cost must equal the chain cost with the default `max-match-run` lower bound,
-//! since both lower bounds are admissible, and the chaining finds the optimal chain with either.
+//! Additionally, the chain cost is compared with the chain cost with the default `max-match-run` lower bound.
+//! The two strategies fill the gaps between anchors under different restrictions, but so far their chain costs
+//! have been equal on all inputs (including the larger benchmark inputs of #224),
+//! so a difference most likely points to a bug in one of them.
 
 use chain_common::{
     Case, MAX_MATCH_RUN, RunOutcome, WINDOWED_MIN_MUTATIONS, read_pair_fasta, run_cases,
