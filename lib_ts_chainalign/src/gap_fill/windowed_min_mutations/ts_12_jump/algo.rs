@@ -1,6 +1,11 @@
 use std::fmt::Display;
 
-use generic_a_star::{AStarContext, AStarIdentifier, AStarNode, cost::AStarCost, reset::Reset};
+use generic_a_star::cost::AStarCost;
+use multicriteria_dijkstra::{
+    MulticriteriaDijkstraContext,
+    node::{MulticriteriaDijkstraIdentifier, MulticriteriaDijkstraNode},
+    prune_list::{IndexedNode, NodeWithIsTarget, NodeWithOptionalPredecessorAndIsTarget},
+};
 
 use crate::{
     alignment::{
@@ -15,8 +20,13 @@ use crate::{
     alignment_history::{
         history_alignment_operations::AlignmentHistoryOperation,
         profile::{HistoryProfile, HistoryProfileParameters},
+        profile_cost::{NodeCost, NodeDomination},
     },
     costs::AlignmentCosts,
+    gap_fill::{
+        max_match_run::alignment_search::SuccessorOutput,
+        windowed_min_mutations::pareto_search::{AlignmentContext, AlignmentNode},
+    },
 };
 
 pub struct Context<'costs, 'sequences, 'rc_fn, Cost> {
@@ -31,25 +41,20 @@ pub struct Context<'costs, 'sequences, 'rc_fn, Cost> {
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub struct Node<Cost> {
     pub identifier: Identifier,
-    pub predecessor: Option<Identifier>,
     pub predecessor_alignment_type: Option<AlignmentType>,
-    pub cost: Cost,
+    pub cost: NodeCost<Cost>,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, PartialOrd, Ord, Hash)]
 pub enum Identifier {
     Primary {
         coordinates: PrimaryAlignmentCoordinates,
-        gap_type: GapType,
-        history: HistoryProfile,
     },
     Jump12 {
         coordinates: AnySecondaryAlignmentCoordinates,
     },
     Secondary {
         coordinates: AnySecondaryAlignmentCoordinates,
-        gap_type: GapType,
-        history: HistoryProfile,
     },
 }
 
@@ -73,32 +78,61 @@ impl<'costs, 'sequences, 'rc_fn, Cost> Context<'costs, 'sequences, 'rc_fn, Cost>
         }
     }
 
+    /// The domination relation of the nodes for the given costs.
+    ///
+    /// It is sound for both the primary and the secondary costs, see [`NodeDomination::new_for_all`].
+    pub fn domination(costs: &AlignmentCosts<Cost>) -> NodeDomination<Cost>
+    where
+        Cost: AStarCost,
+    {
+        NodeDomination::new_for_all([&costs.primary_costs, &costs.secondary_costs])
+    }
+
     pub fn ts_kind(&self) -> TsKind {
         self.end.ts_kind()
     }
 }
 
-impl<Cost: AStarCost> AStarContext for Context<'_, '_, '_, Cost> {
+impl<Cost: AStarCost> MulticriteriaDijkstraContext for Context<'_, '_, '_, Cost> {
     type Node = Node<Cost>;
 
-    fn create_root(&self) -> Self::Node {
-        Node {
-            identifier: Identifier::Primary {
-                coordinates: self.start,
-                gap_type: GapType::None,
-                history: HistoryProfile::empty(),
+    fn generate_root_nodes(&self, output: &mut impl Extend<NodeWithIsTarget<Self::Node>>) {
+        output.extend(std::iter::once(NodeWithIsTarget {
+            node: Node {
+                identifier: Identifier::Primary {
+                    coordinates: self.start,
+                },
+                predecessor_alignment_type: None,
+                cost: NodeCost::new(
+                    self.costs.ts_base_cost.get(self.end.ts_kind()),
+                    HistoryProfile::empty(),
+                    GapType::None,
+                ),
             },
-            predecessor: None,
-            predecessor_alignment_type: None,
-            cost: self.costs.ts_base_cost.get(self.end.ts_kind()),
-        }
+            // Targets are not reported to the prune list, see the `pareto_search` module.
+            is_target: false,
+        }));
     }
 
-    fn generate_successors(&mut self, node: &Self::Node, output: &mut impl Extend<Self::Node>) {
+    fn generate_successors<Index: Copy>(
+        &self,
+        IndexedNode { node, index }: IndexedNode<Self::Node, Index>,
+        output: &mut impl Extend<NodeWithOptionalPredecessorAndIsTarget<Self::Node, Index>>,
+    ) {
+        let output = &mut SuccessorOutput {
+            output,
+            predecessor_index: index,
+        };
         let Node {
-            identifier, cost, ..
+            identifier,
+            cost:
+                NodeCost {
+                    cost,
+                    profile: history,
+                    gap_type,
+                },
+            ..
         } = node;
-        let predecessor = Some(*identifier);
 
         let is_primary = matches!(identifier, Identifier::Primary { .. });
         let gap_affine_costs = if is_primary {
@@ -107,12 +141,8 @@ impl<Cost: AStarCost> AStarContext for Context<'_, '_, '_, Cost> {
             &self.costs.secondary_costs
         };
 
-        match *identifier {
-            Identifier::Primary {
-                coordinates,
-                gap_type,
-                history,
-            } => {
+        match identifier {
+            Identifier::Primary { coordinates } => {
                 // Generate gap-affine successors.
                 if coordinates.can_increment_both_secondary(self.end, Some(self.sequences)) {
                     let (ca, cb) = self.sequences.primary_characters(coordinates);
@@ -123,34 +153,28 @@ impl<Cost: AStarCost> AStarContext for Context<'_, '_, '_, Cost> {
                             .try_extend(AlignmentHistoryOperation::Match, self.history_parameters)
                         {
                             // Match
-                            let new_cost = *cost;
-                            output.extend(std::iter::once(Node {
-                                identifier: Identifier::new_primary(
-                                    coordinates.increment_both(1),
-                                    GapType::None,
-                                    history,
-                                ),
-                                predecessor,
-                                predecessor_alignment_type: Some(AlignmentType::Match),
-                                cost: new_cost,
-                            }));
+                            let new_cost = cost;
+                            output.extend(std::iter::once(Node::new(
+                                Identifier::new_primary(coordinates.increment_both(1)),
+                                AlignmentType::Match,
+                                new_cost,
+                                history,
+                                GapType::None,
+                            )));
                         }
                     } else if let Some(history) = history.try_extend(
                         AlignmentHistoryOperation::Substitution,
                         self.history_parameters,
                     ) {
                         // Substitution
-                        let new_cost = *cost + gap_affine_costs.substitution;
-                        output.extend(std::iter::once(Node {
-                            identifier: Identifier::new_primary(
-                                coordinates.increment_both(1),
-                                GapType::None,
-                                history,
-                            ),
-                            predecessor,
-                            predecessor_alignment_type: Some(AlignmentType::Substitution),
-                            cost: new_cost,
-                        }));
+                        let new_cost = cost + gap_affine_costs.substitution;
+                        output.extend(std::iter::once(Node::new(
+                            Identifier::new_primary(coordinates.increment_both(1)),
+                            AlignmentType::Substitution,
+                            new_cost,
+                            history,
+                            GapType::None,
+                        )));
                     }
                 }
 
@@ -159,21 +183,18 @@ impl<Cost: AStarCost> AStarContext for Context<'_, '_, '_, Cost> {
                         .try_extend(AlignmentHistoryOperation::GapInB, self.history_parameters)
                     {
                         // Gap in b
-                        let new_cost = *cost
+                        let new_cost = cost
                             + match gap_type {
                                 GapType::InB => gap_affine_costs.gap_extend,
                                 _ => gap_affine_costs.gap_open,
                             };
-                        output.extend(std::iter::once(Node {
-                            identifier: Identifier::new_primary(
-                                coordinates.increment_a(),
-                                GapType::InB,
-                                history,
-                            ),
-                            predecessor,
-                            predecessor_alignment_type: Some(AlignmentType::GapB),
-                            cost: new_cost,
-                        }));
+                        output.extend(std::iter::once(Node::new(
+                            Identifier::new_primary(coordinates.increment_a()),
+                            AlignmentType::GapB,
+                            new_cost,
+                            history,
+                            GapType::InB,
+                        )));
                     }
                 }
 
@@ -182,28 +203,25 @@ impl<Cost: AStarCost> AStarContext for Context<'_, '_, '_, Cost> {
                         .try_extend(AlignmentHistoryOperation::GapInA, self.history_parameters)
                     {
                         // Gap in a
-                        let new_cost = *cost
+                        let new_cost = cost
                             + match gap_type {
                                 GapType::InA => gap_affine_costs.gap_extend,
                                 _ => gap_affine_costs.gap_open,
                             };
-                        output.extend(std::iter::once(Node {
-                            identifier: Identifier::new_primary(
-                                coordinates.increment_b(),
-                                GapType::InA,
-                                history,
-                            ),
-                            predecessor,
-                            predecessor_alignment_type: Some(AlignmentType::GapA),
-                            cost: new_cost,
-                        }));
+                        output.extend(std::iter::once(Node::new(
+                            Identifier::new_primary(coordinates.increment_b()),
+                            AlignmentType::GapA,
+                            new_cost,
+                            history,
+                            GapType::InA,
+                        )));
                     }
                 }
 
                 // Generate jump successors.
                 // We do not count the jump costs here, because all paths anyways need to jump at some point.
                 // Instead, we count them at the start.
-                let new_cost = *cost;
+                let new_cost = cost;
 
                 // This generates too many jumps, most of these are gonna be much too far.
                 output.extend(
@@ -211,19 +229,16 @@ impl<Cost: AStarCost> AStarContext for Context<'_, '_, '_, Cost> {
                         .generate_12_jumps(self.end, self.sequences.full_sequence_end())
                         .map(|(jump, coordinates)| Node {
                             identifier: Identifier::Jump12 { coordinates },
-                            predecessor,
                             predecessor_alignment_type: Some(AlignmentType::TsStart {
                                 jump,
                                 ts_kind: self.ts_kind(),
                             }),
-                            cost: new_cost,
+                            cost: NodeCost::new(new_cost, HistoryProfile::empty(), GapType::None),
                         }),
                 );
             }
             Identifier::Jump12 { coordinates } | Identifier::Secondary { coordinates, .. } => {
                 let coordinates = coordinates.into_specific(self.ts_kind());
-                let gap_type = identifier.gap_type();
-                let history = identifier.history().unwrap_or_else(HistoryProfile::empty);
 
                 // Generate gap-affine successors.
                 if coordinates.can_increment_both_secondary(self.end) {
@@ -235,17 +250,14 @@ impl<Cost: AStarCost> AStarContext for Context<'_, '_, '_, Cost> {
                             .try_extend(AlignmentHistoryOperation::Match, self.history_parameters)
                         {
                             // Match
-                            let new_cost = *cost;
-                            output.extend(std::iter::once(Node {
-                                identifier: Identifier::new_secondary(
-                                    coordinates.increment_both(1).into(),
-                                    GapType::None,
-                                    history,
-                                ),
-                                predecessor,
-                                predecessor_alignment_type: Some(AlignmentType::Match),
-                                cost: new_cost,
-                            }));
+                            let new_cost = cost;
+                            output.extend(std::iter::once(Node::new(
+                                Identifier::new_secondary(coordinates.increment_both(1).into()),
+                                AlignmentType::Match,
+                                new_cost,
+                                history,
+                                GapType::None,
+                            )));
                         }
                     } else {
                         if let Some(history) = history.try_extend(
@@ -253,17 +265,14 @@ impl<Cost: AStarCost> AStarContext for Context<'_, '_, '_, Cost> {
                             self.history_parameters,
                         ) {
                             // Substitution
-                            let new_cost = *cost + gap_affine_costs.substitution;
-                            output.extend(std::iter::once(Node {
-                                identifier: Identifier::new_secondary(
-                                    coordinates.increment_both(1).into(),
-                                    GapType::None,
-                                    history,
-                                ),
-                                predecessor,
-                                predecessor_alignment_type: Some(AlignmentType::Substitution),
-                                cost: new_cost,
-                            }));
+                            let new_cost = cost + gap_affine_costs.substitution;
+                            output.extend(std::iter::once(Node::new(
+                                Identifier::new_secondary(coordinates.increment_both(1).into()),
+                                AlignmentType::Substitution,
+                                new_cost,
+                                history,
+                                GapType::None,
+                            )));
                         }
                     }
                 }
@@ -273,21 +282,18 @@ impl<Cost: AStarCost> AStarContext for Context<'_, '_, '_, Cost> {
                         .try_extend(AlignmentHistoryOperation::GapInB, self.history_parameters)
                     {
                         // Gap in b
-                        let new_cost = *cost
+                        let new_cost = cost
                             + match gap_type {
                                 GapType::InB => gap_affine_costs.gap_extend,
                                 _ => gap_affine_costs.gap_open,
                             };
-                        output.extend(std::iter::once(Node {
-                            identifier: Identifier::new_secondary(
-                                coordinates.increment_ancestor().into(),
-                                GapType::InB,
-                                history,
-                            ),
-                            predecessor,
-                            predecessor_alignment_type: Some(AlignmentType::GapB),
-                            cost: new_cost,
-                        }));
+                        output.extend(std::iter::once(Node::new(
+                            Identifier::new_secondary(coordinates.increment_ancestor().into()),
+                            AlignmentType::GapB,
+                            new_cost,
+                            history,
+                            GapType::InB,
+                        )));
                     }
                 }
 
@@ -296,21 +302,18 @@ impl<Cost: AStarCost> AStarContext for Context<'_, '_, '_, Cost> {
                         .try_extend(AlignmentHistoryOperation::GapInA, self.history_parameters)
                     {
                         // Gap in a
-                        let new_cost = *cost
+                        let new_cost = cost
                             + match gap_type {
                                 GapType::InA => gap_affine_costs.gap_extend,
                                 _ => gap_affine_costs.gap_open,
                             };
-                        output.extend(std::iter::once(Node {
-                            identifier: Identifier::new_secondary(
-                                coordinates.increment_descendant().into(),
-                                GapType::InA,
-                                history,
-                            ),
-                            predecessor,
-                            predecessor_alignment_type: Some(AlignmentType::GapA),
-                            cost: new_cost,
-                        }));
+                        output.extend(std::iter::once(Node::new(
+                            Identifier::new_secondary(coordinates.increment_descendant().into()),
+                            AlignmentType::GapA,
+                            new_cost,
+                            history,
+                            GapType::InA,
+                        )));
                     }
                 }
             }
@@ -320,81 +323,68 @@ impl<Cost: AStarCost> AStarContext for Context<'_, '_, '_, Cost> {
     fn is_target(&self, node: &Self::Node) -> bool {
         node.identifier.coordinates(self.ts_kind()) == self.end.into()
     }
+}
 
-    fn cost_limit(&self) -> Option<<Self::Node as generic_a_star::AStarNode>::Cost> {
-        None
-    }
-
-    fn memory_limit(&self) -> Option<usize> {
-        None
-    }
-
-    fn is_label_setting(&self) -> bool {
-        false
+impl<Cost: AStarCost> AlignmentContext for Context<'_, '_, '_, Cost> {
+    fn target_identifiers(&self) -> impl Iterator<Item = Identifier> {
+        [
+            Identifier::Jump12 {
+                coordinates: self.end.into(),
+            },
+            Identifier::Secondary {
+                coordinates: self.end.into(),
+            },
+        ]
+        .into_iter()
     }
 }
 
-impl<Cost> Reset for Context<'_, '_, '_, Cost> {
-    fn reset(&mut self) {
-        unimplemented!()
-    }
-}
-
-impl<Cost: AStarCost> AStarNode for Node<Cost> {
+impl<Cost: AStarCost> MulticriteriaDijkstraNode for Node<Cost> {
     type Identifier = Identifier;
 
-    type EdgeType = AlignmentType;
-
-    type Cost = Cost;
+    type Cost = NodeCost<Cost>;
 
     fn identifier(&self) -> &Self::Identifier {
         &self.identifier
     }
 
-    fn cost(&self) -> Self::Cost {
-        self.cost
+    fn cost(&self) -> &Self::Cost {
+        &self.cost
     }
+}
 
-    fn a_star_lower_bound(&self) -> Self::Cost {
-        Self::Cost::zero()
-    }
+impl<Cost: AStarCost> AlignmentNode for Node<Cost> {
+    type AlignmentCost = Cost;
 
-    fn secondary_maximisable_score(&self) -> usize {
-        0
-    }
-
-    fn predecessor(&self) -> Option<&Self::Identifier> {
-        self.predecessor.as_ref()
-    }
-
-    fn predecessor_edge_type(&self) -> Option<Self::EdgeType> {
+    fn predecessor_alignment_type(&self) -> Option<AlignmentType> {
         self.predecessor_alignment_type
     }
 }
 
-impl Identifier {
-    pub fn new_primary(
-        coordinates: PrimaryAlignmentCoordinates,
+impl<Cost> Node<Cost> {
+    #[inline]
+    fn new(
+        identifier: Identifier,
+        alignment_type: AlignmentType,
+        cost: Cost,
+        profile: HistoryProfile,
         gap_type: GapType,
-        history: HistoryProfile,
     ) -> Self {
-        Identifier::Primary {
-            coordinates,
-            gap_type,
-            history,
+        Self {
+            identifier,
+            predecessor_alignment_type: Some(alignment_type),
+            cost: NodeCost::new(cost, profile, gap_type),
         }
     }
+}
 
-    pub fn new_secondary(
-        coordinates: AnySecondaryAlignmentCoordinates,
-        gap_type: GapType,
-        history: HistoryProfile,
-    ) -> Self {
-        Identifier::Secondary {
-            coordinates,
-            gap_type,
-            history,
-        }
+impl Identifier {
+    pub fn new_primary(coordinates: PrimaryAlignmentCoordinates) -> Self {
+        Identifier::Primary { coordinates }
+    }
+
+    pub fn new_secondary(coordinates: AnySecondaryAlignmentCoordinates) -> Self {
+        Identifier::Secondary { coordinates }
     }
 
     pub fn coordinates(&self, ts_kind: TsKind) -> AlignmentCoordinates {
@@ -404,68 +394,22 @@ impl Identifier {
             Identifier::Secondary { coordinates, .. } => coordinates.into_specific(ts_kind).into(),
         }
     }
-
-    pub fn gap_type(&self) -> GapType {
-        match self {
-            Identifier::Primary { gap_type, .. } => *gap_type,
-            Identifier::Jump12 { .. } => GapType::None,
-            Identifier::Secondary { gap_type, .. } => *gap_type,
-        }
-    }
-
-    pub fn history(&self) -> Option<HistoryProfile> {
-        match self {
-            Identifier::Primary { history, .. } => Some(*history),
-            Identifier::Jump12 { .. } => None,
-            Identifier::Secondary { history, .. } => Some(*history),
-        }
-    }
 }
 
 impl<Cost: Display> Display for Node<Cost> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "{}{}: {}",
-            self.identifier,
-            if let Some(predecessor) = &self.predecessor {
-                format!("<-{predecessor}")
-            } else {
-                "".to_string()
-            },
-            self.cost,
-        )
+        write!(f, "{}: {}", self.identifier, self.cost)
     }
 }
 
 impl Display for Identifier {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Primary {
-                coordinates,
-                gap_type,
-                ..
-            } => write!(f, "P({}, {})", coordinates, gap_type),
+            Self::Primary { coordinates } => write!(f, "P({})", coordinates),
             Self::Jump12 { coordinates } => write!(f, "J({})", coordinates),
-            Self::Secondary {
-                coordinates,
-                gap_type,
-                ..
-            } => write!(f, "S({}, {})", coordinates, gap_type),
+            Self::Secondary { coordinates } => write!(f, "S({})", coordinates),
         }
     }
 }
 
-impl<Cost: Ord> PartialOrd for Node<Cost> {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl<Cost: Ord> Ord for Node<Cost> {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.cost.cmp(&other.cost)
-    }
-}
-
-impl AStarIdentifier for Identifier {}
+impl MulticriteriaDijkstraIdentifier for Identifier {}

@@ -1,4 +1,4 @@
-use generic_a_star::{AStar, AStarBuffers, AStarResult, cost::AStarCost};
+use generic_a_star::cost::AStarCost;
 
 use crate::{
     alignment::{
@@ -9,15 +9,22 @@ use crate::{
         sequences::AlignmentSequences,
     },
     costs::GapAffineCosts,
-    gap_fill::windowed_min_mutations::gap_affine::algo::{Context, Node},
+    gap_fill::windowed_min_mutations::{
+        gap_affine::algo::{Context, Node},
+        pareto_search::{
+            Datastructures, Dijkstra, iter_min_cost_nodes, new_datastructures, new_dijkstra,
+            search_best_target, search_until_cost_limit,
+        },
+    },
 };
 
 mod algo;
 #[cfg(test)]
 mod tests;
 
+/// Aligns with a multicriteria Dijkstra, see [`pareto_search`](crate::gap_fill::windowed_min_mutations::pareto_search).
 pub struct GapAffineAligner<'sequences, 'cost_table, 'rc_fn, Cost: AStarCost> {
-    a_star_buffers: Option<AStarBuffers<Node<Cost>>>,
+    datastructures: Option<Datastructures<Node<Cost>>>,
     sequences: &'sequences AlignmentSequences,
     cost_table: &'cost_table GapAffineCosts<Cost>,
     rc_fn: &'rc_fn dyn Fn(u8) -> u8,
@@ -36,7 +43,7 @@ impl<'sequences, 'cost_table, 'rc_fn, Cost: AStarCost>
         max_anchor_mutations: u8,
     ) -> Self {
         Self {
-            a_star_buffers: Some(Default::default()),
+            datastructures: Some(new_datastructures(Context::domination(cost_table))),
             sequences,
             cost_table,
             rc_fn,
@@ -49,8 +56,8 @@ impl<'sequences, 'cost_table, 'rc_fn, Cost: AStarCost>
     ///
     /// Additionally continue the alignment to all nodes with the same cost as the alignment cost from start to end.
     ///
-    /// Collect all closed nodes into the given output lists.
-    /// Note that the output lists may contain duplicate anchors with different cost.
+    /// Output the minimum cost of all reached coordinates into the given output lists.
+    /// Note that the output lists may contain duplicate coordinates with different cost.
     pub fn align(
         &mut self,
         start: impl Into<AlignmentCoordinates>,
@@ -74,35 +81,23 @@ impl<'sequences, 'cost_table, 'rc_fn, Cost: AStarCost>
             self.anchor_k,
             self.max_anchor_mutations,
         );
-        let mut a_star = AStar::new_with_buffers(context, self.a_star_buffers.take().unwrap());
-
-        a_star.initialise();
-        let (cost, alignment) = match a_star.search().expect(super::ARENA_FULL) {
-            AStarResult::FoundTarget { cost, .. } => {
-                let alignment = a_star.reconstruct_path().into();
-                (cost, alignment)
-            }
-            AStarResult::ExceededCostLimit { .. } => unreachable!("Cost limit is None"),
-            AStarResult::ExceededMemoryLimit { .. } => unreachable!("Cost limit is None"),
-            AStarResult::NoTarget => (Cost::max_value(), Vec::new().into()),
-        };
-        a_star
-            .search_until_with_target_policy(|_, node| node.cost > cost, true)
-            .expect(super::ARENA_FULL);
+        let mut dijkstra = new_dijkstra(&mut self.datastructures, context);
+        let (cost, alignment) = search_best_target(&mut dijkstra);
 
         Self::fill_additional_targets(
-            &a_star,
+            &dijkstra,
+            cost,
             additional_primary_targets_output,
             additional_secondary_targets_output,
         );
-        self.a_star_buffers = Some(a_star.into_buffers());
+        self.datastructures = Some(dijkstra.into_datastructures());
 
         (cost, alignment)
     }
 
     /// Align from start until the cost limit is reached.
     ///
-    /// Collect all closed nodes into the given output lists.
+    /// Output the minimum cost of all reached coordinates into the given output lists.
     /// Note that the output lists may contain duplicate coordinates with different cost.
     pub fn align_until_cost_limit(
         &mut self,
@@ -126,35 +121,37 @@ impl<'sequences, 'cost_table, 'rc_fn, Cost: AStarCost>
             self.anchor_k,
             self.max_anchor_mutations,
         );
-        let mut a_star = AStar::new_with_buffers(context, self.a_star_buffers.take().unwrap());
-        a_star.initialise();
-        a_star
-            .search_until_with_target_policy(|_, node| node.cost > cost_limit, true)
-            .expect(super::ARENA_FULL);
+        let mut dijkstra = new_dijkstra(&mut self.datastructures, context);
+        search_until_cost_limit(&mut dijkstra, cost_limit);
 
         Self::fill_additional_targets(
-            &a_star,
+            &dijkstra,
+            cost_limit,
             additional_primary_targets_output,
             additional_secondary_targets_output,
         );
-        self.a_star_buffers = Some(a_star.into_buffers());
+        self.datastructures = Some(dijkstra.into_datastructures());
     }
 
+    /// Output the minimum cost of each reached coordinates that is within the cost limit.
     fn fill_additional_targets(
-        a_star: &AStar<Context<Cost>>,
+        dijkstra: &Dijkstra<Context<'_, '_, '_, Cost>>,
+        cost_limit: Cost,
         additional_primary_targets_output: &mut impl Extend<(PrimaryAlignmentCoordinates, Cost)>,
         additional_secondary_targets_output: &mut impl Extend<(AnySecondaryAlignmentCoordinates, Cost)>,
     ) {
-        additional_primary_targets_output.extend(
-            a_star
-                .iter_closed_nodes()
-                .filter_map(|node| Some((node.identifier.coordinates.into_primary()?, node.cost))),
-        );
-        additional_secondary_targets_output.extend(a_star.iter_closed_nodes().filter_map(|node| {
-            Some((
-                node.identifier.coordinates.into_secondary()?.into_any(),
-                node.cost,
-            ))
-        }));
+        for node in iter_min_cost_nodes(dijkstra.prune_list(), cost_limit) {
+            let coordinates = node.identifier.coordinates;
+            let cost = node.cost.cost;
+
+            if let Some(primary) = coordinates.into_primary() {
+                additional_primary_targets_output.extend(std::iter::once((primary, cost)));
+            } else {
+                additional_secondary_targets_output.extend(std::iter::once((
+                    coordinates.into_secondary().unwrap().into_any(),
+                    cost,
+                )));
+            }
+        }
     }
 }
