@@ -194,7 +194,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        runner: [windows-latest, macos-latest]
+        runner: [windows-latest]
 
     steps:
       - uses: actions/checkout@v3
@@ -204,3 +204,36 @@ jobs:
 
       - name: cargo check
         run: cargo check --bins --tests --all-features
+
+  # macOS runners are scarce (jobs often wait or are cancelled), and we only run `cargo check` there.
+  # So check the macOS target on Linux instead. `cargo check` does not link, but build scripts that
+  # compile C (jemalloc for the tsalign binary) need a C compiler for macOS: zig provides one.
+  rust_check_macos:
+    name: Rust check (macOS target, cross-checked on Linux)
+    runs-on: ubuntu-latest
+    needs: ["rust_check", "rust_format"]
+
+    env:
+      TARGET: aarch64-apple-darwin
+      # pyo3 needs a Python version when cross-compiling; `cargo check` does not link against Python.
+      PYO3_CROSS_PYTHON_VERSION: "3.12"
+
+    steps:
+      - uses: actions/checkout@v3
+
+      - name: Install toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          target: aarch64-apple-darwin
+
+      - name: Install zig as the C compiler for macOS
+        run: |
+          python3 -m venv "$RUNNER_TEMP/zig"
+          "$RUNNER_TEMP/zig/bin/pip" install ziglang
+          mkdir -p "$RUNNER_TEMP/zigcc"
+          printf '#!/bin/sh\nexec "%s" -m ziglang cc -target aarch64-macos "$@"\n' "$RUNNER_TEMP/zig/bin/python" > "$RUNNER_TEMP/zigcc/cc"
+          chmod +x "$RUNNER_TEMP/zigcc/cc"
+          echo "CC_aarch64_apple_darwin=$RUNNER_TEMP/zigcc/cc" >> "$GITHUB_ENV"
+
+      - name: cargo check
+        run: cargo check --bins --tests --all-features --target "$TARGET"
