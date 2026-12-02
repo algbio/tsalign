@@ -16,7 +16,11 @@ alphabet_rna = []
 alphabet_rna_n = []
 alphabet_rna_iupac = []
 
-default = ["alphabet_dna", "alphabet_dna_n"]
+# Use jemalloc as the global allocator (not on Windows, see below).
+# CI turns it off only to cross-check the macOS target on Linux, where jemalloc's C code cannot be built.
+jemalloc = ["dep:tikv-jemallocator"]
+
+default = ["alphabet_dna", "alphabet_dna_n", "jemalloc"]
 
 [dependencies]
 generic_a_star.workspace = true
@@ -38,4 +42,4 @@ utf8-chars = "3.0.5"
 # jemalloc is much faster than the system allocator for the many small, short-lived A* nodes (#278, #288).
 # It does not support MSVC targets, so Windows builds keep the system allocator.
 [target.'cfg(not(target_os = "windows"))'.dependencies]
-tikv-jemallocator = "0.6.1"
+tikv-jemallocator = { version = "0.6.1", optional = true }
