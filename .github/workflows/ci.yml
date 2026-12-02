@@ -231,7 +231,18 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/zig"
           "$RUNNER_TEMP/zig/bin/pip" install ziglang
           mkdir -p "$RUNNER_TEMP/zigcc"
-          printf '#!/bin/sh\nexec "%s" -m ziglang cc -target aarch64-macos "$@"\n' "$RUNNER_TEMP/zig/bin/python" > "$RUNNER_TEMP/zigcc/cc"
+          # zig selects the target with -target and rejects the Apple-style "-arch arm64", so drop that.
+          cat > "$RUNNER_TEMP/zigcc/cc" <<EOF
+          #!/bin/sh
+          skip=
+          for arg in "\$@"; do
+            shift
+            if [ -n "\$skip" ]; then skip=; continue; fi
+            if [ "\$arg" = "-arch" ]; then skip=1; continue; fi
+            set -- "\$@" "\$arg"
+          done
+          exec "$RUNNER_TEMP/zig/bin/python" -m ziglang cc -target aarch64-macos "\$@"
+          EOF
           chmod +x "$RUNNER_TEMP/zigcc/cc"
           echo "CC_aarch64_apple_darwin=$RUNNER_TEMP/zigcc/cc" >> "$GITHUB_ENV"
 
