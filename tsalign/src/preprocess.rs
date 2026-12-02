@@ -16,7 +16,7 @@ use crate::{
     align::InexactLowerBound,
     alphabet::{InputAlphabet, WithAlphabet},
     util::{
-        infer_tschain_k, infer_tschain_max_n, load_tschain_config,
+        infer_tschain_k, infer_tschain_max_n, load_tschain_config, log_inexact_lower_bound,
         reject_inexact_anchor_arguments_for_exact_anchors, tschain_preprocess_cache_file,
         validate_tschain_config, write_cache_file_atomically,
     },
@@ -57,9 +57,13 @@ pub struct Cli {
     #[clap(long, default_value = "0")]
     max_anchor_mutations: u8,
 
-    /// The lower bound to use for inexact chaining.
-    #[clap(long, default_value = "max-match-run")]
-    inexact_chaining_lower_bound: InexactLowerBound,
+    /// The lower bound to use for inexact chaining (only for --max-anchor-mutations >= 1).
+    ///
+    /// Default: `windowed-min-mutations` for --max-anchor-mutations >= 2, `max-match-run` for
+    /// --max-anchor-mutations 1. If `windowed-min-mutations` does not support k and --max-anchor-mutations
+    /// (it needs k <= 127 and --max-anchor-mutations <= 3), then the default is `max-match-run`.
+    #[clap(long)]
+    inexact_chaining_lower_bound: Option<InexactLowerBound>,
 
     /// Maximum sequence length for which to preprocess.
     max_length: usize,
@@ -122,10 +126,14 @@ fn execute_with_alphabet<AlphabetType: Alphabet>(cli: Cli) -> Result<()> {
     create_dir_all(&cache_directory)
         .with_context(|| format!("Creating cache directory {cache_directory:?}"))?;
 
-    let config = |k| ChainingLowerBoundConfig {
-        anchor_k: k,
-        max_anchor_mutations: cli.max_anchor_mutations,
-        inexact_lower_bound: InexactLowerBoundKind::from(cli.inexact_chaining_lower_bound),
+    // The default inexact lower bound may depend on k, so it is resolved separately for each k.
+    let config = |k| {
+        ChainingLowerBoundConfig::new(
+            k,
+            cli.max_anchor_mutations,
+            cli.inexact_chaining_lower_bound
+                .map(InexactLowerBoundKind::from),
+        )
     };
 
     if let Some(k) = cli.k {
@@ -138,15 +146,11 @@ fn execute_with_alphabet<AlphabetType: Alphabet>(cli: Cli) -> Result<()> {
         // Also preprocess for max_n < k, since the aligner needs lower bounds for sequences shorter than k as well.
         while current_max_n >= 1 {
             info!("Preprocessing for max_n = {current_max_n}...");
-            let lower_bounds = preprocess(current_max_n, config(k), costs.clone())?;
-            let cache_file = tschain_preprocess_cache_file(
-                &costs,
-                &cache_directory,
-                k,
-                cli.max_anchor_mutations,
-                cli.inexact_chaining_lower_bound.into(),
-                current_max_n,
-            )?;
+            let config = config(k);
+            log_inexact_lower_bound(&config);
+            let cache_file =
+                tschain_preprocess_cache_file(&costs, &cache_directory, &config, current_max_n)?;
+            let lower_bounds = preprocess(current_max_n, config, costs.clone())?;
             write_cache_file_atomically(&cache_file, |file| lower_bounds.write(file))?;
 
             current_max_n /= 2;
@@ -177,15 +181,15 @@ fn execute_with_alphabet<AlphabetType: Alphabet>(cli: Cli) -> Result<()> {
         for (current_max_n, ks) in ks_per_max_n {
             for k in ks {
                 info!("Preprocessing for max_n = {current_max_n} and k = {k}...");
-                let lower_bounds = preprocess(current_max_n, config(k), costs.clone())?;
+                let config = config(k);
+                log_inexact_lower_bound(&config);
                 let cache_file = tschain_preprocess_cache_file(
                     &costs,
                     &cache_directory,
-                    k,
-                    cli.max_anchor_mutations,
-                    cli.inexact_chaining_lower_bound.into(),
+                    &config,
                     current_max_n,
                 )?;
+                let lower_bounds = preprocess(current_max_n, config, costs.clone())?;
                 write_cache_file_atomically(&cache_file, |file| lower_bounds.write(file))?;
             }
         }

@@ -6,7 +6,7 @@ use compact_genome::interface::alphabet::Alphabet;
 use generic_a_star::AStarError;
 use generic_a_star::cost::{AStarCost, U32Cost};
 use lib_ts_chainalign::{
-    config::{ChainingLowerBoundConfig, InexactLowerBoundKind},
+    config::ChainingLowerBoundConfig,
     costs::{AlignmentCosts, DEFAULT_CONFIG_TSA},
 };
 use lib_tsalign::{arena_index::ArenaIndexType, config::TemplateSwitchConfig};
@@ -111,22 +111,33 @@ pub fn write_cache_file_atomically(
     )?)
 }
 
+/// The cache file of the lower bounds with the given `config` (with the inexact lower bound already resolved).
+///
+/// The inexact lower bound is part of the file name, so lower bounds of one kind are never loaded for another.
 pub fn tschain_preprocess_cache_file(
     alignment_costs: &AlignmentCosts<U32Cost>,
     cache_directory: impl AsRef<Path>,
-    k: u32,
-    max_anchor_mutations: u8,
-    inexact_lower_bound: InexactLowerBoundKind,
+    config: &ChainingLowerBoundConfig,
     max_n: usize,
 ) -> Result<PathBuf> {
     Ok(lib_ts_chainalign::cache::cache_file_path(
         alignment_costs,
         cache_directory,
-        k,
-        max_anchor_mutations,
-        &inexact_lower_bound,
+        config.anchor_k,
+        config.max_anchor_mutations,
+        &config.inexact_lower_bound,
         max_n,
     ))
+}
+
+/// Log the inexact chaining lower bound in use (if anchors are inexact).
+pub fn log_inexact_lower_bound(config: &ChainingLowerBoundConfig) {
+    if config.max_anchor_mutations > 0 {
+        info!(
+            "Using inexact chaining lower bound {} for k = {} and max_anchor_mutations = {}",
+            config.inexact_lower_bound, config.anchor_k, config.max_anchor_mutations
+        );
+    }
 }
 
 /// Converts the error of a failed A* search into the error message of the CLI.

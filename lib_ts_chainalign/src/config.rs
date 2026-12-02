@@ -15,7 +15,9 @@ pub struct ChainingLowerBoundConfig {
 }
 
 /// Chooses the kind of lower bound to use for chaining with inexact anchors.
-#[derive(Clone, Serialize, Deserialize)]
+///
+/// If the user does not choose one, then [`InexactLowerBoundKind::default_for`] chooses it from the anchor parameters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum InexactLowerBoundKind {
     /// Compute a lower bound assuming that in every window of size `anchor_k` there have to be at least `max_anchor_mutations + 1` mutations.
     WindowedMinMutations,
@@ -48,7 +50,74 @@ pub enum InvalidChainingLowerBoundConfig {
     },
 }
 
+impl InexactLowerBoundKind {
+    /// The smallest `max_anchor_mutations` for which [`Self::WindowedMinMutations`] is the default,
+    /// see [`Self::default_for`].
+    pub const WINDOWED_MIN_MUTATIONS_DEFAULT_FROM_ANCHOR_MUTATIONS: u8 = 2;
+
+    /// The default lower bound for the given anchor parameters, if the user does not choose one.
+    ///
+    /// This is [`Self::WindowedMinMutations`] for `max_anchor_mutations >= 2`
+    /// (see [`Self::WINDOWED_MIN_MUTATIONS_DEFAULT_FROM_ANCHOR_MUTATIONS`]),
+    /// and [`Self::MaxMatchRun`] for `max_anchor_mutations <= 1`.
+    /// If the windowed-min-mutations lower bound does not support the parameters
+    /// (it needs `anchor_k <= 127` and `max_anchor_mutations <= 3`, see [`ChainingLowerBoundConfig::validate`]),
+    /// then the default falls back to [`Self::MaxMatchRun`], which supports all valid parameters.
+    ///
+    /// All front ends (library, CLI, Python bindings) choose the default through this function,
+    /// usually via [`ChainingLowerBoundConfig::new`] or [`Self::resolve`].
+    pub fn default_for(anchor_k: u32, max_anchor_mutations: u8) -> Self {
+        if max_anchor_mutations >= Self::WINDOWED_MIN_MUTATIONS_DEFAULT_FROM_ANCHOR_MUTATIONS
+            && u8::try_from(anchor_k)
+                .is_ok_and(|anchor_k| HistoryProfile::is_supported(anchor_k, max_anchor_mutations))
+        {
+            Self::WindowedMinMutations
+        } else {
+            Self::MaxMatchRun
+        }
+    }
+
+    /// Returns the `explicit` lower bound if the user chose one, and otherwise the default, see [`Self::default_for`].
+    pub fn resolve(explicit: Option<Self>, anchor_k: u32, max_anchor_mutations: u8) -> Self {
+        explicit.unwrap_or_else(|| Self::default_for(anchor_k, max_anchor_mutations))
+    }
+
+    /// The name of this lower bound as used by the CLI (`--inexact-chaining-lower-bound`) and the Python bindings.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::WindowedMinMutations => "windowed-min-mutations",
+            Self::MaxMatchRun => "max-match-run",
+        }
+    }
+}
+
+impl Display for InexactLowerBoundKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
 impl ChainingLowerBoundConfig {
+    /// Creates a config with the `inexact_lower_bound` chosen by the user,
+    /// or the default for `anchor_k` and `max_anchor_mutations` if it is `None` (see [`InexactLowerBoundKind::default_for`]).
+    ///
+    /// The config is not validated, see [`Self::validate`].
+    pub fn new(
+        anchor_k: u32,
+        max_anchor_mutations: u8,
+        inexact_lower_bound: Option<InexactLowerBoundKind>,
+    ) -> Self {
+        Self {
+            anchor_k,
+            max_anchor_mutations,
+            inexact_lower_bound: InexactLowerBoundKind::resolve(
+                inexact_lower_bound,
+                anchor_k,
+                max_anchor_mutations,
+            ),
+        }
+    }
+
     /// The largest supported `anchor_k` for exact anchors (`max_anchor_mutations = 0`).
     pub const MAX_EXACT_ANCHOR_K: u32 = 64;
 
@@ -269,5 +338,81 @@ mod tests {
         );
         // Exact anchors do not use alignment histories.
         assert_eq!(windowed(64, 0), Ok(()));
+    }
+
+    #[test]
+    fn default_inexact_lower_bound_depends_on_max_anchor_mutations() {
+        use InexactLowerBoundKind::{MaxMatchRun, WindowedMinMutations};
+
+        for (anchor_k, max_anchor_mutations, expected) in [
+            (9, 0, MaxMatchRun),
+            (9, 1, MaxMatchRun),
+            (9, 2, WindowedMinMutations),
+            (9, 3, WindowedMinMutations),
+            (127, 2, WindowedMinMutations),
+            // Not supported by the windowed-min-mutations lower bound, so the default falls back to max-match-run.
+            (128, 2, MaxMatchRun),
+            (255, 3, MaxMatchRun),
+            (u32::MAX, 2, MaxMatchRun),
+            (9, 4, MaxMatchRun),
+            (30, 5, MaxMatchRun),
+        ] {
+            let params = format!("k = {anchor_k}, max_anchor_mutations = {max_anchor_mutations}");
+            assert_eq!(
+                InexactLowerBoundKind::default_for(anchor_k, max_anchor_mutations),
+                expected,
+                "{params}"
+            );
+            assert_eq!(
+                InexactLowerBoundKind::resolve(None, anchor_k, max_anchor_mutations),
+                expected,
+                "{params}"
+            );
+            let config = ChainingLowerBoundConfig::new(anchor_k, max_anchor_mutations, None);
+            assert_eq!(config.inexact_lower_bound, expected, "{params}");
+            assert_eq!(config.anchor_k, anchor_k);
+            assert_eq!(config.max_anchor_mutations, max_anchor_mutations);
+            // The default is always supported if the anchor parameters are.
+            if anchor_k <= ChainingLowerBoundConfig::MAX_INEXACT_ANCHOR_K {
+                assert_eq!(config.validate(), Ok(()), "{params}");
+            }
+        }
+    }
+
+    #[test]
+    fn explicit_inexact_lower_bound_overrides_default() {
+        use InexactLowerBoundKind::{MaxMatchRun, WindowedMinMutations};
+
+        for max_anchor_mutations in 0..=3 {
+            for explicit in [MaxMatchRun, WindowedMinMutations] {
+                assert_eq!(
+                    InexactLowerBoundKind::resolve(Some(explicit), 9, max_anchor_mutations),
+                    explicit,
+                    "max_anchor_mutations = {max_anchor_mutations}"
+                );
+                assert_eq!(
+                    ChainingLowerBoundConfig::new(9, max_anchor_mutations, Some(explicit))
+                        .inexact_lower_bound,
+                    explicit,
+                    "max_anchor_mutations = {max_anchor_mutations}"
+                );
+            }
+        }
+        // An explicit choice is kept even if it is not supported, such that validation reports it.
+        let config = ChainingLowerBoundConfig::new(9, 4, Some(WindowedMinMutations));
+        assert_eq!(config.inexact_lower_bound, WindowedMinMutations);
+        assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn inexact_lower_bound_names() {
+        assert_eq!(
+            InexactLowerBoundKind::MaxMatchRun.to_string(),
+            "max-match-run"
+        );
+        assert_eq!(
+            InexactLowerBoundKind::WindowedMinMutations.to_string(),
+            "windowed-min-mutations"
+        );
     }
 }

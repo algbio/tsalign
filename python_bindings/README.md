@@ -183,7 +183,9 @@ additionally contain `chain_cost` and `chain_statistics`.  `align` returns
 (number of chaining rounds) is reached.  It has no `memory_limit`.
 
 The other parameters are named as the CLI options, with the same defaults:
-`k` (default: inferred from the sequence lengths), `inexact_chaining_lower_bound`,
+`k` (default: inferred from the sequence lengths), `inexact_chaining_lower_bound`
+(default: `"windowed-min-mutations"` for `max_anchor_mutations >= 2`, `"max-match-run"`
+for `max_anchor_mutations == 1`),
 `max_chaining_successors`, `max_exact_cost_function_cost`,
 `chaining_closed_list`, `chaining_open_list`, `anchor_pruning`
 (`"none"`, `"exact"`, `"inexact"`), `inexact_pruning_rules` (a string like the

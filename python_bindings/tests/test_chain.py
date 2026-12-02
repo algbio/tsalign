@@ -290,10 +290,88 @@ def test_cache_file_with_other_parameters_is_rejected(tmp_path):
     # Rename the cache file to the name of k = 5, so that it does not match its content.
     (cache_file,) = tmp_path.glob("*.tsc")
     cache_file.rename(cache_file.with_name(cache_file.name.replace("-4-0-", "-5-0-")))
-    with pytest.raises(ValueError, match="different costs, k or max_anchor_mutations"):
+    with pytest.raises(ValueError, match="different costs, k, max_anchor_mutations"):
         ChainAligner(costs_file=CHAIN_CONFIG, k=5, cache_directory=tmp_path).align(
             TS_REFERENCE, TS_QUERY
         )
+
+
+def cache_file_lower_bounds(cache_directory):
+    """The lower bound kinds (``wmm`` or ``mmr``) in the names of the cache files."""
+    # <cost hash>-<k>-<max anchor mutations>-<lower bound>-<max_n>.tsc
+    return {path.name.split("-")[3] for path in cache_directory.glob("*.tsc")}
+
+
+@pytest.mark.parametrize(
+    "max_anchor_mutations, inexact_chaining_lower_bound, expected",
+    [
+        # The default: windowed-min-mutations for max_anchor_mutations >= 2, max-match-run otherwise.
+        (0, None, "mmr"),
+        (1, None, "mmr"),
+        (2, None, "wmm"),
+        (3, None, "wmm"),
+        # An explicit choice wins.
+        (1, "windowed-min-mutations", "wmm"),
+        (2, "max-match-run", "mmr"),
+    ],
+)
+def test_default_inexact_chaining_lower_bound(
+    tmp_path, max_anchor_mutations, inexact_chaining_lower_bound, expected
+):
+    kwargs = {}
+    if inexact_chaining_lower_bound is not None:
+        kwargs["inexact_chaining_lower_bound"] = inexact_chaining_lower_bound
+    aligner = ChainAligner(
+        costs_file=CHAIN_CONFIG,
+        k=6,
+        max_anchor_mutations=max_anchor_mutations,
+        cache_directory=tmp_path,
+        **kwargs,
+    )
+    result = aligner.align(TS_REFERENCE, TS_QUERY)
+    assert result is not None
+    assert cache_file_lower_bounds(tmp_path) == {expected}
+
+
+def test_cli_uses_python_cache_with_default_lower_bound(tsalign_cli, tmp_path):
+    # Python and the CLI resolve the default lower bound the same way, so they share the cache files.
+    cache_directory = tmp_path / "cache"
+    aligner = ChainAligner(
+        costs_file=CHAIN_CONFIG, k=6, max_anchor_mutations=2, cache_directory=cache_directory
+    )
+    result = aligner.align(TS_REFERENCE, TS_QUERY)
+    assert result is not None
+    assert cache_file_lower_bounds(cache_directory) == {"wmm"}
+    cli_cost = cli_align(
+        tsalign_cli,
+        TEST_FILES / "twin_10_ts_only.fa",
+        tmp_path,
+        "-k",
+        "6",
+        "--max-anchor-mutations",
+        "2",
+        "--cache-directory",
+        str(cache_directory),
+        "--force-no-preprocessing",
+    )
+    assert cli_cost == result.stats()["cost"]
+
+
+def test_cache_file_with_other_lower_bound_is_rejected(tmp_path):
+    ChainAligner(
+        costs_file=CHAIN_CONFIG, k=6, max_anchor_mutations=2, cache_directory=tmp_path
+    ).align(TS_REFERENCE, TS_QUERY)
+    # Rename the windowed-min-mutations cache file to the name of max-match-run, so that it does not match its content.
+    (cache_file,) = tmp_path.glob("*.tsc")
+    cache_file.rename(cache_file.with_name(cache_file.name.replace("-wmm-", "-mmr-")))
+    with pytest.raises(ValueError, match="inexact chaining lower bound"):
+        ChainAligner(
+            costs_file=CHAIN_CONFIG,
+            k=6,
+            max_anchor_mutations=2,
+            inexact_chaining_lower_bound="max-match-run",
+            cache_directory=tmp_path,
+        ).align(TS_REFERENCE, TS_QUERY)
 
 
 def test_cost_limit(exact_aligner):
@@ -339,6 +417,7 @@ def test_gap_characters_and_range(exact_aligner):
         {"anchor_pruning": "inexact", "inexact_pruning_rules": ["primary-drop-guards", "secondary"]},
         {"anchor_pruning": "inexact", "exact_overlap_diagonal_distance": 2},
         {"inexact_chaining_lower_bound": "max-match-run"},
+        {"inexact_chaining_lower_bound": "windowed-min-mutations"},
         {
             "max_chaining_successors": 3,
             "max_exact_cost_function_cost": 4,
@@ -426,8 +505,6 @@ def test_costs_string_and_config_directory():
             {"max_anchor_mutations": 1, "anchor_pruning": "inexact", "exact_overlap_diagonal_distance": -1},
             "exact_overlap_diagonal_distance",
         ),
-        # Disabled in the CLI because it is broken.
-        ({"max_anchor_mutations": 1, "inexact_chaining_lower_bound": "windowed-min-mutations"}, "disabled"),
         ({"max_anchor_mutations": 1, "inexact_chaining_lower_bound": "foo"}, "inexact_chaining_lower_bound"),
         ({"arena_index": "u16"}, "arena_index"),
         ({"arena_index": "U64"}, "arena_index"),

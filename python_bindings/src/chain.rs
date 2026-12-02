@@ -54,7 +54,9 @@ pub struct TSChainAligner {
     /// The anchor size, or `None` to infer it from the sequence lengths.
     k: Option<u32>,
     max_anchor_mutations: u8,
-    inexact_lower_bound: InexactLowerBoundKind,
+    /// The inexact lower bound chosen by the user, or `None` for the default,
+    /// which may depend on `k` (see [`InexactLowerBoundKind::default_for`]).
+    inexact_lower_bound: Option<InexactLowerBoundKind>,
     performance_parameters: AlignmentPerformanceParameters<U32Cost>,
     cache_directory: Option<PathBuf>,
     force_no_preprocessing: bool,
@@ -91,12 +93,9 @@ fn parse_value_enum<T: clap::ValueEnum>(value: &str, name: &str) -> PyResult<T> 
 fn parse_inexact_lower_bound(value: &str) -> PyResult<InexactLowerBoundKind> {
     match value {
         "max-match-run" => Ok(InexactLowerBoundKind::MaxMatchRun),
-        "windowed-min-mutations" => Err(value_error(
-            "inexact_chaining_lower_bound 'windowed-min-mutations' is disabled because it is broken \
-             (as in the CLI); use 'max-match-run'",
-        )),
+        "windowed-min-mutations" => Ok(InexactLowerBoundKind::WindowedMinMutations),
         value => Err(value_error(format!(
-            "invalid inexact_chaining_lower_bound '{value}', expected 'max-match-run'"
+            "invalid inexact_chaining_lower_bound '{value}', expected 'max-match-run' or 'windowed-min-mutations'"
         ))),
     }
 }
@@ -123,11 +122,7 @@ fn parse_costs(costs: &str) -> PyResult<AlignmentCosts<U32Cost>> {
 
 impl TSChainAligner {
     fn config(&self, k: u32) -> ChainingLowerBoundConfig {
-        ChainingLowerBoundConfig {
-            anchor_k: k,
-            max_anchor_mutations: self.max_anchor_mutations,
-            inexact_lower_bound: self.inexact_lower_bound.clone(),
-        }
+        ChainingLowerBoundConfig::new(k, self.max_anchor_mutations, self.inexact_lower_bound)
     }
 
     /// Checks that `k` is supported, like the CLI.
@@ -151,7 +146,7 @@ impl TSChainAligner {
                 cache_directory,
                 k,
                 self.max_anchor_mutations,
-                &self.inexact_lower_bound,
+                &self.config(k).inexact_lower_bound,
                 max_n,
             )
         })
@@ -178,10 +173,11 @@ impl TSChainAligner {
         if lower_bounds.alignment_costs() != &self.alignment_costs
             || lower_bounds.anchor_k() != k
             || lower_bounds.max_anchor_mutations() != self.max_anchor_mutations
+            || lower_bounds.config().inexact_lower_bound != self.config(k).inexact_lower_bound
         {
             return Err(value_error(format!(
-                "The cache file {cache_file:?} was preprocessed with different costs, k or max_anchor_mutations; \
-                 remove it to preprocess again"
+                "The cache file {cache_file:?} was preprocessed with different costs, k, max_anchor_mutations \
+                 or inexact chaining lower bound; remove it to preprocess again"
             )));
         }
         Ok(lower_bounds)
@@ -360,8 +356,7 @@ impl TSChainAligner {
 
         let inexact_lower_bound = inexact_chaining_lower_bound
             .map(parse_inexact_lower_bound)
-            .transpose()?
-            .unwrap_or(InexactLowerBoundKind::MaxMatchRun);
+            .transpose()?;
         let anchor_pruning: AnchorPruning = anchor_pruning
             .map(|value| parse_value_enum(value, "anchor_pruning"))
             .transpose()?

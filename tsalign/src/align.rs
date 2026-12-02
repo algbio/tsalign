@@ -259,9 +259,13 @@ struct ChainArgs {
     #[clap(long, default_value = "0")]
     max_anchor_mutations: u8,
 
-    /// The lower bound to use for inexact chaining.
-    #[clap(long, default_value = "max-match-run")]
-    inexact_chaining_lower_bound: InexactLowerBound,
+    /// The lower bound to use for inexact chaining (only for --max-anchor-mutations >= 1).
+    ///
+    /// Default: `windowed-min-mutations` for --max-anchor-mutations >= 2, `max-match-run` for
+    /// --max-anchor-mutations 1. If `windowed-min-mutations` does not support k and --max-anchor-mutations
+    /// (it needs k <= 127 and --max-anchor-mutations <= 3), then the default is `max-match-run`.
+    #[clap(long)]
+    inexact_chaining_lower_bound: Option<InexactLowerBound>,
 
     /// The maximum amount of successors to generate while processing a node during chaining.
     /// Can be tuned to optimise performance.
@@ -359,9 +363,6 @@ enum AlignmentMethod {
 #[derive(Debug, Clone, Copy, Eq, PartialEq, ValueEnum)]
 pub enum InexactLowerBound {
     /// Compute a lower bound assuming that in every window of size `anchor_k` there have to be at least `max_anchor_mutations + 1` mutations.
-    ///
-    /// Currently disabled in the CLI because it is broken.
-    #[value(skip)]
     WindowedMinMutations,
     /// Compute a lower bound assuming that there is no match run longer than `anchor_k - 1 - max_anchor_mutations`,
     /// except for alignments that are shorter than `anchor_k` on both sequences.
