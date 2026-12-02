@@ -23,6 +23,9 @@ use crate::{
     gap_fill::max_match_run::multicriteria_dijkstra::{PruneList, TwoCriteriaCost},
 };
 
+#[cfg(test)]
+pub mod reference;
+
 /// The cost of a node, consisting of the alignment cost and the length of the current run of matches.
 ///
 /// A node dominates another node if it is not worse in both criteria.
