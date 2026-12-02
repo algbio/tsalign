@@ -73,11 +73,12 @@ use crate::{
 
 /// The gap-affine cost table that prices the next operation of a node, see the [module documentation](self).
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
+#[repr(u8)]
 pub enum CostTable {
     /// The primary costs, outside of a template switch.
-    Primary,
+    Primary = 0,
     /// The secondary costs, inside of a template switch.
-    Secondary,
+    Secondary = 1,
 }
 
 /// The cost of a node, see the [module documentation](self).
@@ -104,10 +105,11 @@ const _: () = assert!(size_of::<NodeCost<generic_a_star::cost::U64Cost>>() == 24
 /// It depends on the gap costs, which are the same for all nodes.
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub struct NodeDomination<Cost> {
-    /// The penalties for nodes whose next operation is priced by the primary costs.
-    primary: GapPenalties<Cost>,
-    /// The penalties for nodes whose next operation is priced by the secondary costs.
-    secondary: GapPenalties<Cost>,
+    /// The penalties indexed by the sum of the [`CostTable`]s of the compared nodes:
+    /// both primary, different tables (the larger penalties of both), and both secondary.
+    ///
+    /// An array lookup is used instead of a branch, since the relation is evaluated very often.
+    penalties: [GapPenalties<Cost>; 3],
 }
 
 /// The domination penalties of one gap-affine cost table.
@@ -162,9 +164,10 @@ impl<Cost: AStarCost> NodeDomination<Cost> {
         primary_costs: &GapAffineCosts<Cost>,
         secondary_costs: &GapAffineCosts<Cost>,
     ) -> Self {
+        let primary = GapPenalties::new(primary_costs);
+        let secondary = GapPenalties::new(secondary_costs);
         Self {
-            primary: GapPenalties::new(primary_costs),
-            secondary: GapPenalties::new(secondary_costs),
+            penalties: [primary, primary.max(secondary), secondary],
         }
     }
 
@@ -184,8 +187,7 @@ impl<Cost: AStarCost> NodeDomination<Cost> {
             extend_penalty: Cost::max_value(),
         };
         Self {
-            primary: penalties,
-            secondary: penalties,
+            penalties: [penalties; 3],
         }
     }
 
@@ -196,11 +198,7 @@ impl<Cost: AStarCost> NodeDomination<Cost> {
     /// and then the larger penalties of both are used (see the [module documentation](self)).
     #[inline]
     fn penalties(&self, x: CostTable, y: CostTable) -> GapPenalties<Cost> {
-        match (x, y) {
-            (CostTable::Primary, CostTable::Primary) => self.primary,
-            (CostTable::Secondary, CostTable::Secondary) => self.secondary,
-            _ => self.primary.max(self.secondary),
-        }
+        self.penalties[x as usize + y as usize]
     }
 }
 
