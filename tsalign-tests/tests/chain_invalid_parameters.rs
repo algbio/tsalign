@@ -29,7 +29,12 @@ const INVALID_PARAMETERS: &[(Option<u32>, u8)] = &[
 
 /// Assert that tsalign rejected the parameters with an error instead of a panic or a silent success,
 /// and that it did not write any lower bounds into the cache.
-fn assert_rejected(description: &str, args: &[String], cache_directory: &std::path::Path) {
+/// Returns the error output.
+fn assert_rejected(
+    description: &str,
+    args: &[String],
+    cache_directory: &std::path::Path,
+) -> String {
     let (status, stderr) = run_tsalign_raw(args);
     let cache_files: Vec<_> = fs::read_dir(cache_directory)
         .map(|entries| entries.map(|entry| entry.unwrap().file_name()).collect())
@@ -56,6 +61,7 @@ fn assert_rejected(description: &str, args: &[String], cache_directory: &std::pa
         cache_files.is_empty(),
         "{description}: tsalign wrote cache files {cache_files:?}"
     );
+    stderr
 }
 
 fn k_args(k: Option<u32>, max_anchor_mutations: u8) -> Vec<String> {
@@ -176,6 +182,102 @@ fn preprocess_accepts_boundary_k_and_max_anchor_mutations() {
         assert!(
             fs::read_dir(&cache_directory).unwrap().next().is_some(),
             "preprocess with k = {k}, max_anchor_mutations = {max_anchor_mutations} wrote no cache files"
+        );
+    }
+}
+
+/// Parameters that the windowed-min-mutations lower bound does not support (it needs k <= 127 and
+/// max_anchor_mutations <= 3), but max-match-run does. `None` means that `k` is inferred from the sequence lengths.
+const UNSUPPORTED_BY_WINDOWED_MIN_MUTATIONS: &[(Option<u32>, u8)] =
+    &[(Some(128), 1), (Some(128), 2), (Some(9), 4), (None, 4)];
+
+/// An explicit `--inexact-chaining-lower-bound windowed-min-mutations` with parameters that it does not support is
+/// rejected with an error (not a panic), in `tsalign align` and in `tsalign preprocess`.
+/// Without an explicit choice, the same parameters fall back to max-match-run, see `chain_wmm.rs`.
+#[test]
+fn explicit_windowed_min_mutations_rejects_unsupported_parameters() {
+    let input = scratch_path("unsupported-wmm.fa");
+    fs::write(
+        &input,
+        ">reference\nACGTACGTTGCAACGTTGCAAGGCTT\n>query\nACGTACGATGCAACGTTCCAAGGCTT\n",
+    )
+    .unwrap();
+    let explicit_wmm = [
+        "--inexact-chaining-lower-bound".to_string(),
+        "windowed-min-mutations".to_string(),
+    ];
+
+    for &(k, max_anchor_mutations) in UNSUPPORTED_BY_WINDOWED_MIN_MUTATIONS {
+        let description = format!(
+            "explicit windowed-min-mutations with k = {k:?}, max_anchor_mutations = {max_anchor_mutations}"
+        );
+
+        // Align.
+        let cache_directory = scratch_path("unsupported-wmm-cache");
+        fs::create_dir_all(&cache_directory).unwrap();
+        let output = scratch_path("unsupported-wmm.toml");
+        let mut args: Vec<String> = [
+            "align",
+            "--alignment-method",
+            "a-star-chain-ts",
+            "--alphabet",
+            "dna",
+            "-c",
+            CONFIG,
+            "-l",
+            "warn",
+        ]
+        .map(String::from)
+        .into();
+        args.extend(k_args(k, max_anchor_mutations));
+        args.extend(explicit_wmm.clone());
+        args.extend([
+            "--cache-directory".to_string(),
+            cache_directory.display().to_string(),
+            "-p".to_string(),
+            input.display().to_string(),
+            "-o".to_string(),
+            output.display().to_string(),
+        ]);
+        let stderr = assert_rejected(
+            &format!("align with {description}"),
+            &args,
+            &cache_directory,
+        );
+        assert!(
+            stderr.contains("not supported by the windowed-min-mutations lower bound"),
+            "align with {description}: unexpected error\nstderr:\n{stderr}"
+        );
+        assert!(!output.exists(), "align wrote an alignment to {output:?}");
+
+        // Preprocess.
+        let cache_directory = scratch_path("unsupported-wmm-cache");
+        let mut args: Vec<String> = [
+            "preprocess",
+            "--alphabet",
+            "dna",
+            "-c",
+            CONFIG,
+            "-l",
+            "warn",
+        ]
+        .map(String::from)
+        .into();
+        args.extend(k_args(k, max_anchor_mutations));
+        args.extend(explicit_wmm.clone());
+        args.extend([
+            "--cache-directory".to_string(),
+            cache_directory.display().to_string(),
+            "16".to_string(),
+        ]);
+        let stderr = assert_rejected(
+            &format!("preprocess with {description}"),
+            &args,
+            &cache_directory,
+        );
+        assert!(
+            stderr.contains("not supported by the windowed-min-mutations lower bound"),
+            "preprocess with {description}: unexpected error\nstderr:\n{stderr}"
         );
     }
 }
