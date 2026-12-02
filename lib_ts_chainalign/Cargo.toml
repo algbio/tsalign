@@ -27,7 +27,6 @@ extend_map.workspace = true
 inexact-alignment-anchors = "3.0.0"
 tagged-vec.workspace = true
 multicriteria-dijkstra = "0.2.0"
-smallvec = "1.16.5"
 thiserror.workspace = true
 noisy_float = "0.2.0"
 sha = "1.0.3"

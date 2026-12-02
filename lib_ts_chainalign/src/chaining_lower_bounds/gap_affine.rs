@@ -11,7 +11,7 @@ use crate::{
     },
     config::{ChainingLowerBoundConfig, InexactLowerBoundKind},
     costs::GapAffineCosts,
-    gap_fill::max_match_run::multicriteria_dijkstra::PruneList,
+    gap_fill::max_match_run::alignment_search::PruneList,
 };
 
 mod max_match_run_algo;

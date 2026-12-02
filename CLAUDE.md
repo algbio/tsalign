@@ -99,6 +99,13 @@ cargo fmt --check
   gap penalties per table (`NodeDomination::new`; single-table searches use `new_single`). The random tests
   `costs_match_search_without_domination` compare each aligner against a plain search without domination
   (`gap_fill/windowed_min_mutations/pareto_search/reference.rs`).
+- The max-match-run lower bound tables (`chaining_lower_bounds/gap_affine/max_match_run_algo.rs`) and gap filling
+  (`gap_fill/max_match_run/`) are multicriteria Dijkstras over (alignment cost, match run) with a plain
+  `ParetoPruneList` (`alignment_search::PruneList`, key = (cost, match run); the gap type is in the identifier, so the
+  domination needs no gap costs). Their random tests against a search without domination are
+  `costs_match_search_without_domination` in `gap_fill/max_match_run/*/tests.rs` and
+  `max_match_run_matches_search_without_domination` in `chaining_lower_bounds/gap_affine/tests.rs`
+  (reference: `gap_fill/max_match_run/alignment_search/reference.rs`).
 - The classic aligner's `lower_bound` chaining strategy (`LowerBoundChainingStrategy`) is disabled in the CLI, the
   Python bindings and the public `Aligner` API (#248: too expensive, chain lower bound 0 in practice). Its code and its
   lib-internal tests (`lib_tsalign/src/aligner/configurable/tests.rs`, via a `#[cfg(test)]` selector variant) are kept.
