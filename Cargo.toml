@@ -4,6 +4,7 @@ members = [
     "seed_chain",
     "lib_tsalign",
     "lib_ts_chainalign",
+    "lib_tsaialign",
     "lib_tsshow",
     "tsalign",
 
