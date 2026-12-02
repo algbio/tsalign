@@ -1,7 +1,10 @@
 name: Tests and Lints
 
+# Run once per commit: pushes to main, and pull requests for all other branches.
+# (Running on both push and pull_request tested every PR commit twice, including the scarce macOS runners.)
 on:
   push:
+    branches: [main]
   pull_request:
 
 env:
