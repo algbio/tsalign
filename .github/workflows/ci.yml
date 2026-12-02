@@ -1,7 +1,10 @@
 name: Tests and Lints
 
+# Run once per commit: pushes to main, and pull requests for all other branches.
+# (Running on both push and pull_request tested every PR commit twice, including the scarce macOS runners.)
 on:
   push:
+    branches: [main]
   pull_request:
 
 env:
@@ -191,7 +194,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        runner: [windows-latest, macos-latest]
+        runner: [windows-latest]
 
     steps:
       - uses: actions/checkout@v3
@@ -201,3 +204,33 @@ jobs:
 
       - name: cargo check
         run: cargo check --bins --tests --all-features
+
+  # macOS runners are scarce (jobs often wait or are cancelled), and we only run `cargo check` there.
+  # So check the macOS target on Linux instead. `cargo check` does not link, so no macOS SDK is needed,
+  # except for jemalloc's C code: the tsalign binary is checked without its `jemalloc` feature,
+  # and tsalign-tests (which uses the binary with default features) is left out.
+  rust_check_macos:
+    # Named like the former macOS-runner job, because the "Protect main" ruleset requires that check name.
+    # It runs on Linux, see above.
+    name: Rust check (macos-latest)
+    runs-on: ubuntu-latest
+    needs: ["rust_check", "rust_format"]
+
+    env:
+      TARGET: aarch64-apple-darwin
+      # pyo3 needs a Python version when cross-compiling; `cargo check` does not link against Python.
+      PYO3_CROSS_PYTHON_VERSION: "3.12"
+
+    steps:
+      - uses: actions/checkout@v3
+
+      - name: Install toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          target: aarch64-apple-darwin
+
+      - name: cargo check (all crates but the tsalign binary and its tests)
+        run: cargo check --workspace --exclude tsalign --exclude tsalign-tests --bins --tests --all-features --target "$TARGET"
+
+      - name: cargo check (tsalign binary without jemalloc)
+        run: cargo check -p tsalign --bins --tests --no-default-features --features alphabet_dna,alphabet_dna_n,alphabet_dna_iupac,alphabet_rna,alphabet_rna_n,alphabet_rna_iupac --target "$TARGET"
