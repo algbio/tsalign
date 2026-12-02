@@ -20,7 +20,7 @@ use crate::{
     alignment_history::{
         history_alignment_operations::AlignmentHistoryOperation,
         profile::{HistoryProfile, HistoryProfileParameters},
-        profile_cost::{NodeCost, NodeDomination},
+        profile_cost::{CostTable, NodeCost, NodeDomination},
     },
     costs::AlignmentCosts,
     gap_fill::{
@@ -80,12 +80,12 @@ impl<'costs, 'sequences, 'rc_fn, Cost> Context<'costs, 'sequences, 'rc_fn, Cost>
 
     /// The domination relation of the nodes for the given costs.
     ///
-    /// It is sound for both the primary and the secondary costs, see [`NodeDomination::new_for_all`].
+    /// Nodes are compared with the penalties of their [`CostTable`], see [`Identifier::cost_table`].
     pub fn domination(costs: &AlignmentCosts<Cost>) -> NodeDomination<Cost>
     where
         Cost: AStarCost,
     {
-        NodeDomination::new_for_all([&costs.primary_costs, &costs.secondary_costs])
+        NodeDomination::new(&costs.primary_costs, &costs.secondary_costs)
     }
 
     pub fn ts_kind(&self) -> TsKind {
@@ -107,6 +107,7 @@ impl<Cost: AStarCost> MulticriteriaDijkstraContext for Context<'_, '_, '_, Cost>
                     self.costs.ts_base_cost.get(self.end.ts_kind()),
                     HistoryProfile::empty(),
                     GapType::None,
+                    CostTable::Primary,
                 ),
             },
             // Targets are not reported to the prune list, see the `pareto_search` module.
@@ -130,15 +131,15 @@ impl<Cost: AStarCost> MulticriteriaDijkstraContext for Context<'_, '_, '_, Cost>
                     cost,
                     profile: history,
                     gap_type,
+                    table,
                 },
             ..
         } = node;
+        debug_assert_eq!(table, identifier.cost_table());
 
-        let is_primary = matches!(identifier, Identifier::Primary { .. });
-        let gap_affine_costs = if is_primary {
-            &self.costs.primary_costs
-        } else {
-            &self.costs.secondary_costs
+        let gap_affine_costs = match table {
+            CostTable::Primary => &self.costs.primary_costs,
+            CostTable::Secondary => &self.costs.secondary_costs,
         };
 
         match identifier {
@@ -233,7 +234,12 @@ impl<Cost: AStarCost> MulticriteriaDijkstraContext for Context<'_, '_, '_, Cost>
                                 jump,
                                 ts_kind: self.ts_kind(),
                             }),
-                            cost: NodeCost::new(new_cost, HistoryProfile::empty(), GapType::None),
+                            cost: NodeCost::new(
+                                new_cost,
+                                HistoryProfile::empty(),
+                                GapType::None,
+                                CostTable::Secondary,
+                            ),
                         }),
                 );
             }
@@ -373,12 +379,20 @@ impl<Cost> Node<Cost> {
         Self {
             identifier,
             predecessor_alignment_type: Some(alignment_type),
-            cost: NodeCost::new(cost, profile, gap_type),
+            cost: NodeCost::new(cost, profile, gap_type, identifier.cost_table()),
         }
     }
 }
 
 impl Identifier {
+    /// The cost table that prices the alignment operations from a node with this identifier.
+    pub fn cost_table(&self) -> CostTable {
+        match self {
+            Identifier::Primary { .. } => CostTable::Primary,
+            Identifier::Jump12 { .. } | Identifier::Secondary { .. } => CostTable::Secondary,
+        }
+    }
+
     pub fn new_primary(coordinates: PrimaryAlignmentCoordinates) -> Self {
         Identifier::Primary { coordinates }
     }

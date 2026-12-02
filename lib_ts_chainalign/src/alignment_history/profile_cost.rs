@@ -4,7 +4,8 @@
 //! anchor-free alignments with a multicriteria Dijkstra and a
 //! [`ParetoPruneList`](multicriteria_dijkstra::pareto_prune_list::ParetoPruneList).
 //! A node is an anchor-free alignment from a start to the coordinates given by its identifier.
-//! Its cost ([`NodeCost`]) consists of the alignment cost, the [`HistoryProfile`] and the gap type of its last operation.
+//! Its cost ([`NodeCost`]) consists of the alignment cost, the [`HistoryProfile`], the gap type of its last operation
+//! and the [`CostTable`] that prices its next operation.
 //!
 //! # Domination
 //!
@@ -21,12 +22,33 @@
 //! So `x` dominates `y` if its profile is component-wise smaller or equal,
 //! and its cost plus this penalty is at most the cost of `y` (see [`NodeDomination`]).
 //!
-//! The penalty depends on the gap costs, which are the same for all nodes of a search.
-//! Hence, they are not stored in the nodes, but in the [`NodeDomination`] relation that is given to the
-//! [`ParetoPruneList`](multicriteria_dijkstra::pareto_prune_list::ParetoPruneList) at construction.
-//! If a search uses several gap-affine cost tables (e.g. primary and secondary costs for template switches),
-//! then the relation uses the largest penalties of all of them (see [`NodeDomination::new_for_all`]),
-//! which keeps it sound for all of them.
+//! # Cost tables
+//!
+//! The penalty depends on the gap costs of the first operation of the continuation.
+//! The searches over template switches use two gap-affine cost tables:
+//! the primary costs for the alignment outside of the template switch and the secondary costs inside of it.
+//! Which of them prices the next operation of a node is determined by the identifier of the node,
+//! and it is stored in the node cost as its [`CostTable`], which is set from the identifier when the node is created.
+//! The gap costs themselves are the same for all nodes of a search, so they are not stored in the nodes,
+//! but the [`NodeDomination`] relation that is given to the
+//! [`ParetoPruneList`](multicriteria_dijkstra::pareto_prune_list::ParetoPruneList) at construction
+//! holds the penalties of each cost table, and uses those of the cost table of the compared nodes
+//! (see [`NodeDomination::new`]).
+//! Searches with a single cost table use the same penalties for both tables (see [`NodeDomination::new_single`]).
+//!
+//! Nodes with the same identifier have the same cost table.
+//! The [`ParetoPruneList`](multicriteria_dijkstra::pareto_prune_list::ParetoPruneList) also compares nodes with
+//! *target nodes* at other identifiers, to prune nodes that are dominated by a target ("target pruning").
+//! Then the two nodes may have different cost tables.
+//! In that case, the relation uses the larger of the penalties of both cost tables,
+//! which is the relation that was used for all nodes before the cost tables were stored in the nodes.
+//! This is sound for finding the cheapest target, since target pruning only needs that no continuation of the pruned
+//! node `y` reaches a target more cheaply than `x` costs:
+//! all costs are non-negative, so this already holds if `x.cost <= y.cost`,
+//! and any non-negative penalty only makes the relation stricter.
+//! (None of the searches reports target nodes to the prune list, because they also output nodes other than the best
+//! target, see the [`pareto_search`](crate::gap_fill::windowed_min_mutations::pareto_search) module.
+//! So this case does not occur at the moment.)
 //!
 //! # Order
 //!
@@ -49,6 +71,15 @@ use crate::{
     alignment::GapType, alignment_history::profile::HistoryProfile, costs::GapAffineCosts,
 };
 
+/// The gap-affine cost table that prices the next operation of a node, see the [module documentation](self).
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
+pub enum CostTable {
+    /// The primary costs, outside of a template switch.
+    Primary,
+    /// The secondary costs, inside of a template switch.
+    Secondary,
+}
+
 /// The cost of a node, see the [module documentation](self).
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub struct NodeCost<Cost> {
@@ -58,13 +89,30 @@ pub struct NodeCost<Cost> {
     pub profile: HistoryProfile,
     /// The gap type of the last alignment operation.
     pub gap_type: GapType,
+    /// The cost table that prices the next alignment operation.
+    ///
+    /// It is determined by the identifier of the node.
+    pub table: CostTable,
 }
+
+// The cost table fits into the padding of the node cost, so it does not make the node cost larger.
+const _: () = assert!(size_of::<NodeCost<generic_a_star::cost::U32Cost>>() == 16);
+const _: () = assert!(size_of::<NodeCost<generic_a_star::cost::U64Cost>>() == 24);
 
 /// The domination relation of the nodes, see the [module documentation](self).
 ///
 /// It depends on the gap costs, which are the same for all nodes.
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub struct NodeDomination<Cost> {
+    /// The penalties for nodes whose next operation is priced by the primary costs.
+    primary: GapPenalties<Cost>,
+    /// The penalties for nodes whose next operation is priced by the secondary costs.
+    secondary: GapPenalties<Cost>,
+}
+
+/// The domination penalties of one gap-affine cost table.
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+struct GapPenalties<Cost> {
     /// `max(0, gap_open - gap_extend)`.
     reopen_penalty: Cost,
     /// `max(0, gap_extend - gap_open)`.
@@ -72,54 +120,86 @@ pub struct NodeDomination<Cost> {
 }
 
 impl<Cost> NodeCost<Cost> {
-    pub fn new(cost: Cost, profile: HistoryProfile, gap_type: GapType) -> Self {
+    pub fn new(cost: Cost, profile: HistoryProfile, gap_type: GapType, table: CostTable) -> Self {
         Self {
             cost,
             profile,
             gap_type,
+            table,
+        }
+    }
+}
+
+impl<Cost: AStarCost> GapPenalties<Cost> {
+    fn new(costs: &GapAffineCosts<Cost>) -> Self {
+        if costs.gap_open >= costs.gap_extend {
+            Self {
+                reopen_penalty: costs.gap_open - costs.gap_extend,
+                extend_penalty: Cost::zero(),
+            }
+        } else {
+            Self {
+                reopen_penalty: Cost::zero(),
+                extend_penalty: costs.gap_extend - costs.gap_open,
+            }
+        }
+    }
+
+    /// The component-wise maximum of both penalties.
+    fn max(self, other: Self) -> Self {
+        Self {
+            reopen_penalty: self.reopen_penalty.max(other.reopen_penalty),
+            extend_penalty: self.extend_penalty.max(other.extend_penalty),
         }
     }
 }
 
 impl<Cost: AStarCost> NodeDomination<Cost> {
-    /// The relation for a search with the given gap costs.
-    pub fn new(costs: &GapAffineCosts<Cost>) -> Self {
-        Self::new_for_all([costs])
+    /// The relation for a search with the given primary and secondary gap costs.
+    ///
+    /// Nodes are compared with the penalties of their [`CostTable`].
+    pub fn new(
+        primary_costs: &GapAffineCosts<Cost>,
+        secondary_costs: &GapAffineCosts<Cost>,
+    ) -> Self {
+        Self {
+            primary: GapPenalties::new(primary_costs),
+            secondary: GapPenalties::new(secondary_costs),
+        }
     }
 
-    /// The relation for a search that uses all the given gap costs.
+    /// The relation for a search with a single cost table.
     ///
-    /// Each penalty is the maximum of the penalties of the given costs,
-    /// so the relation is sound for each of them.
-    pub fn new_for_all<'costs>(
-        costs: impl IntoIterator<Item = &'costs GapAffineCosts<Cost>>,
-    ) -> Self
-    where
-        Cost: 'costs,
-    {
-        let mut reopen_penalty = Cost::zero();
-        let mut extend_penalty = Cost::zero();
-        for costs in costs {
-            if costs.gap_open >= costs.gap_extend {
-                reopen_penalty = reopen_penalty.max(costs.gap_open - costs.gap_extend);
-            } else {
-                extend_penalty = extend_penalty.max(costs.gap_extend - costs.gap_open);
-            }
-        }
-
-        Self {
-            reopen_penalty,
-            extend_penalty,
-        }
+    /// Both cost tables get the penalties of the given costs, so the [`CostTable`] of the nodes does not matter.
+    pub fn new_single(costs: &GapAffineCosts<Cost>) -> Self {
+        Self::new(costs, costs)
     }
 
     /// The relation for unknown gap costs: nodes with different gap types never dominate each other.
     ///
     /// The searches always use the relation for the actual gap costs.
     pub fn context_free() -> Self {
-        Self {
+        let penalties = GapPenalties {
             reopen_penalty: Cost::max_value(),
             extend_penalty: Cost::max_value(),
+        };
+        Self {
+            primary: penalties,
+            secondary: penalties,
+        }
+    }
+
+    /// The penalties for comparing nodes with the given cost tables.
+    ///
+    /// Nodes with the same identifier have the same cost table.
+    /// Only target pruning compares nodes with different cost tables,
+    /// and then the larger penalties of both are used (see the [module documentation](self)).
+    #[inline]
+    fn penalties(&self, x: CostTable, y: CostTable) -> GapPenalties<Cost> {
+        match (x, y) {
+            (CostTable::Primary, CostTable::Primary) => self.primary,
+            (CostTable::Secondary, CostTable::Secondary) => self.secondary,
+            _ => self.primary.max(self.secondary),
         }
     }
 }
@@ -131,15 +211,16 @@ impl<Cost: AStarCost> DominationRelation<NodeCost<Cost>> for NodeDomination<Cost
         let penalty = if x.gap_type == y.gap_type {
             Cost::zero()
         } else {
+            let penalties = self.penalties(x.table, y.table);
             // `y` may extend its gap where `x` has to open one.
             let reopen_penalty = if y.gap_type != GapType::None {
-                self.reopen_penalty
+                penalties.reopen_penalty
             } else {
                 Cost::zero()
             };
             // `x` may have to extend its gap where `y` can open one.
             let extend_penalty = if x.gap_type != GapType::None {
-                self.extend_penalty
+                penalties.extend_penalty
             } else {
                 Cost::zero()
             };

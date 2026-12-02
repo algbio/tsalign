@@ -24,6 +24,9 @@ use crate::{
     alignment_history::profile_cost::{NodeCost, NodeDomination},
 };
 
+#[cfg(test)]
+pub mod reference;
+
 /// A node of an aligner.
 pub trait AlignmentNode:
     MulticriteriaDijkstraNode<Cost = NodeCost<Self::AlignmentCost>, Identifier: Hash + Clone>

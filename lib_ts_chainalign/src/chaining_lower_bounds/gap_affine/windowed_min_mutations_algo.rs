@@ -26,7 +26,7 @@ use crate::{
     alignment_history::{
         history_alignment_operations::AlignmentHistoryOperation,
         profile::{HistoryProfile, HistoryProfileParameters},
-        profile_cost::{NodeCost, NodeDomination},
+        profile_cost::{CostTable, NodeCost, NodeDomination},
     },
     costs::GapAffineCosts,
     gap_fill::max_match_run::alignment_search::SuccessorOutput,
@@ -63,7 +63,7 @@ impl<'a, Cost: AStarCost> Context<'a, Cost> {
         Self {
             costs,
             history_parameters: HistoryProfileParameters::new(anchor_k, max_anchor_mutations),
-            domination: NodeDomination::new(costs),
+            domination: NodeDomination::new_single(costs),
             max_n,
         }
     }
@@ -83,7 +83,7 @@ impl<'a, Cost: AStarCost> Context<'a, Cost> {
     ) -> Node<Cost> {
         Node {
             identifier: Identifier { coordinates },
-            cost: NodeCost::new(cost, profile, gap_type),
+            cost: NodeCost::new(cost, profile, gap_type, CostTable::Primary),
         }
     }
 }
@@ -121,6 +121,7 @@ impl<Cost: AStarCost> MulticriteriaDijkstraContext for Context<'_, Cost> {
                     cost,
                     profile,
                     gap_type,
+                    ..
                 },
         } = node;
         let end = PrimaryAlignmentCoordinates::new(self.max_n, self.max_n);

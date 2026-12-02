@@ -1157,3 +1157,12 @@ fn costs_match_search_without_domination() {
         check_additional_targets(&additional_targets, &reference, cost_limit);
     }
 }
+
+/// Storing the cost table in the node cost does not make the nodes larger.
+#[test]
+fn node_size() {
+    use generic_a_star::cost::U64Cost;
+
+    assert_eq!(size_of::<super::algo::Node<U32Cost>>(), 56);
+    assert_eq!(size_of::<super::algo::Node<U64Cost>>(), 64);
+}

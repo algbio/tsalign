@@ -14,7 +14,7 @@ use crate::{
     alignment_history::{
         history_alignment_operations::AlignmentHistoryOperation,
         profile::{HistoryProfile, HistoryProfileParameters},
-        profile_cost::{NodeCost, NodeDomination},
+        profile_cost::{CostTable, NodeCost, NodeDomination},
     },
     costs::GapAffineCosts,
     gap_fill::{
@@ -66,7 +66,7 @@ impl<'costs, 'sequences, 'rc_fn, Cost: AStarCost> Context<'costs, 'sequences, 'r
 
     /// The domination relation of the nodes for the given costs.
     pub fn domination(costs: &GapAffineCosts<Cost>) -> NodeDomination<Cost> {
-        NodeDomination::new(costs)
+        NodeDomination::new_single(costs)
     }
 
     #[inline]
@@ -80,7 +80,7 @@ impl<'costs, 'sequences, 'rc_fn, Cost: AStarCost> Context<'costs, 'sequences, 'r
         Node {
             identifier: Identifier { coordinates },
             predecessor_alignment_type: Some(alignment_type),
-            cost: NodeCost::new(cost, profile, gap_type),
+            cost: NodeCost::new(cost, profile, gap_type, CostTable::Primary),
         }
     }
 }
@@ -95,7 +95,12 @@ impl<Cost: AStarCost> MulticriteriaDijkstraContext for Context<'_, '_, '_, Cost>
                     coordinates: self.start,
                 },
                 predecessor_alignment_type: None,
-                cost: NodeCost::new(Cost::zero(), HistoryProfile::empty(), GapType::None),
+                cost: NodeCost::new(
+                    Cost::zero(),
+                    HistoryProfile::empty(),
+                    GapType::None,
+                    CostTable::Primary,
+                ),
             },
             // Targets are not reported to the prune list, see the `pareto_search` module.
             is_target: false,
@@ -119,6 +124,7 @@ impl<Cost: AStarCost> MulticriteriaDijkstraContext for Context<'_, '_, '_, Cost>
                     cost,
                     profile,
                     gap_type,
+                    ..
                 },
             ..
         } = node;

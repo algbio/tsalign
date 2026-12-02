@@ -91,7 +91,11 @@ cargo fmt --check
   (`chaining_lower_bounds/gap_affine/windowed_min_mutations_algo.rs`) and its gap filling
   (`gap_fill/windowed_min_mutations/`) are multicriteria Dijkstras with a `ParetoPruneList`. Their nodes store the
   alignment history as a `HistoryProfile` (`alignment_history/profile.rs`) in the cost; the cost and its domination
-  relation are shared (`alignment_history/profile_cost.rs`).
+  relation are shared (`alignment_history/profile_cost.rs`). The cost also stores the `CostTable` (primary or
+  secondary gap costs) that prices the node's next operation, set from the identifier; `NodeDomination` holds the
+  gap penalties per table (`NodeDomination::new`; single-table searches use `new_single`). The random tests
+  `costs_match_search_without_domination` compare each aligner against a plain search without domination
+  (`gap_fill/windowed_min_mutations/pareto_search/reference.rs`).
 - The classic aligner's `lower_bound` chaining strategy (`LowerBoundChainingStrategy`) is disabled in the CLI, the
   Python bindings and the public `Aligner` API (#248: too expensive, chain lower bound 0 in practice). Its code and its
   lib-internal tests (`lib_tsalign/src/aligner/configurable/tests.rs`, via a `#[cfg(test)]` selector variant) are kept.
