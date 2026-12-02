@@ -259,9 +259,13 @@ struct ChainArgs {
     #[clap(long, default_value = "0")]
     max_anchor_mutations: u8,
 
-    /// The lower bound to use for inexact chaining.
-    #[clap(long, default_value = "max-match-run")]
-    inexact_chaining_lower_bound: InexactLowerBound,
+    /// The lower bound to use for inexact chaining (only for --max-anchor-mutations >= 1).
+    ///
+    /// Default: `windowed-min-mutations` for --max-anchor-mutations >= 2, `max-match-run` for
+    /// --max-anchor-mutations 1. If `windowed-min-mutations` does not support k and --max-anchor-mutations
+    /// (it needs k <= 127 and --max-anchor-mutations <= 3), then the default is `max-match-run`.
+    #[clap(long)]
+    inexact_chaining_lower_bound: Option<InexactLowerBound>,
 
     /// The maximum amount of successors to generate while processing a node during chaining.
     /// Can be tuned to optimise performance.

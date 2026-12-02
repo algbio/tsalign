@@ -73,7 +73,9 @@ use lib_tsalign::{
 /// The configuration directory used for all tests, relative to the repository root.
 pub const CONFIG: &str = "test_files/config/chainalign";
 
-/// The default lower bound for inexact chaining (`--inexact-chaining-lower-bound`).
+/// The max-match-run lower bound for inexact chaining (`--inexact-chaining-lower-bound`), the default for
+/// `--max-anchor-mutations 1`. The tests pass it explicitly, since the default for `--max-anchor-mutations >= 2` is
+/// [`WINDOWED_MIN_MUTATIONS`].
 pub const MAX_MATCH_RUN: &str = "max-match-run";
 
 /// The windowed-min-mutations lower bound for inexact chaining (`--inexact-chaining-lower-bound`).

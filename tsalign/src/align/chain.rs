@@ -24,8 +24,9 @@ use std::{fmt::Debug, fs::File, path::PathBuf};
 use crate::{
     align::{Cli, InexactLowerBound},
     util::{
-        infer_tschain_k, infer_tschain_max_n, load_tschain_config, search_error,
-        tschain_preprocess_cache_file, validate_tschain_config, write_cache_file_atomically,
+        infer_tschain_k, infer_tschain_max_n, load_tschain_config, log_inexact_lower_bound,
+        search_error, tschain_preprocess_cache_file, validate_tschain_config,
+        write_cache_file_atomically,
     },
 };
 
@@ -90,21 +91,18 @@ pub fn align_a_star_chain_ts<
     };
     debug!("Using max_n = {max_n}");
     info!("Using k = {k}");
-    let config = ChainingLowerBoundConfig {
-        anchor_k: k,
-        max_anchor_mutations: cli.chain.max_anchor_mutations,
-        inexact_lower_bound: InexactLowerBoundKind::from(cli.chain.inexact_chaining_lower_bound),
-    };
-    validate_tschain_config(&config, cli.chain.k.is_some())?;
-
-    let cache_file = tschain_preprocess_cache_file(
-        &alignment_costs,
-        &cache_directory,
+    let config = ChainingLowerBoundConfig::new(
         k,
         cli.chain.max_anchor_mutations,
-        cli.chain.inexact_chaining_lower_bound.into(),
-        max_n,
-    )?;
+        cli.chain
+            .inexact_chaining_lower_bound
+            .map(InexactLowerBoundKind::from),
+    );
+    log_inexact_lower_bound(&config);
+    validate_tschain_config(&config, cli.chain.k.is_some())?;
+
+    let cache_file =
+        tschain_preprocess_cache_file(&alignment_costs, &cache_directory, &config, max_n)?;
 
     let chaining_lower_bounds = if let Ok(mut file) = File::open(&cache_file) {
         info!("Loading preprocessed data from cache at {cache_file:?}");
@@ -113,10 +111,11 @@ pub fn align_a_star_chain_ts<
         if chaining_lower_bounds.alignment_costs() != &alignment_costs
             || chaining_lower_bounds.anchor_k() != k
             || chaining_lower_bounds.max_anchor_mutations() != cli.chain.max_anchor_mutations
+            || chaining_lower_bounds.config().inexact_lower_bound != config.inexact_lower_bound
         {
             bail!(
-                "The cache file {cache_file:?} was preprocessed with different costs, k or max_anchor_mutations; \
-                 remove it to preprocess again"
+                "The cache file {cache_file:?} was preprocessed with different costs, k, max_anchor_mutations \
+                 or inexact chaining lower bound; remove it to preprocess again"
             );
         }
         chaining_lower_bounds
@@ -126,7 +125,8 @@ pub fn align_a_star_chain_ts<
         }
 
         info!("Preprocessing...");
-        let chaining_lower_bounds = lib_ts_chainalign::preprocess(max_n, config, alignment_costs)?;
+        let chaining_lower_bounds =
+            lib_ts_chainalign::preprocess(max_n, config.clone(), alignment_costs)?;
 
         info!("Storing preprocessed data into cache at {cache_file:?}");
         write_cache_file_atomically(&cache_file, |file| chaining_lower_bounds.write(file))?;

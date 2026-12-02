@@ -87,7 +87,10 @@ cargo fmt --check
   On a mismatch, the actual output is written to `<target>/tmp/tsshow-snapshots/`.
   The end-to-end tests of `tsalign show` are in `tsalign-tests/tests/show.rs`, the Python smoke tests of
   `viz_template_switches()` in `python_bindings/tests/test_viz.py`.
-- The windowed min mutations lower bound (`--inexact-chaining-lower-bound windowed-min-mutations`, #224): its lower bound tables
+- The windowed min mutations lower bound (`--inexact-chaining-lower-bound windowed-min-mutations`, #224) is the default
+  for `--max-anchor-mutations >= 2` (`max-match-run` for 1, or if wmm does not support k / m); the default is resolved in
+  one place, `InexactLowerBoundKind::default_for` / `ChainingLowerBoundConfig::new` in `lib_ts_chainalign/src/config.rs`,
+  which the CLI and the Python bindings use. Its lower bound tables
   (`chaining_lower_bounds/gap_affine/windowed_min_mutations_algo.rs`) and its gap filling
   (`gap_fill/windowed_min_mutations/`) are multicriteria Dijkstras with a `ParetoPruneList`. Their nodes store the
   alignment history as a `HistoryProfile` (`alignment_history/profile.rs`) in the cost; the cost and its domination
