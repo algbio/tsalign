@@ -269,3 +269,12 @@ fn lower_bounds_match_search_without_domination() {
         }
     }
 }
+
+/// Storing the cost table in the node cost does not make the nodes larger.
+#[test]
+fn node_size() {
+    use generic_a_star::cost::U64Cost;
+
+    assert_eq!(size_of::<super::Node<U32Cost>>(), 32);
+    assert_eq!(size_of::<super::Node<U64Cost>>(), 40);
+}

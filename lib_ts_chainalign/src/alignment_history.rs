@@ -2,3 +2,4 @@
 
 pub mod history_alignment_operations;
 pub mod profile;
+pub mod profile_cost;

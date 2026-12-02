@@ -1,11 +1,20 @@
+use std::{
+    cmp::Reverse,
+    collections::{BinaryHeap, HashMap},
+};
+
 use generic_a_star::cost::{AStarCost, U32Cost};
 use num_traits::{Zero, bounds::UpperBounded};
 
-use crate::alignment::AlignmentType;
 use crate::alignment::coordinates::{
     AlignmentCoordinates, PrimaryAlignmentCoordinates, SpecificSecondaryAlignmentCoordinates,
 };
 use crate::alignment::ts_kind::TsKind;
+use crate::alignment::{AlignmentType, GapType};
+use crate::alignment_history::{
+    history_alignment_operations::AlignmentHistoryOperation,
+    profile::{HistoryProfile, HistoryProfileParameters},
+};
 use crate::gap_fill::windowed_min_mutations::gap_affine::GapAffineAligner;
 use crate::panic_on_extend::PanicOnExtend;
 use crate::{alignment::sequences::AlignmentSequences, costs::GapAffineCosts};
@@ -845,4 +854,315 @@ fn start_end_3_1() {
         .min()
         .unwrap();
     assert_eq!(min_cost, U32Cost::from_primitive(14));
+}
+
+/// A small deterministic pseudo-random number generator (splitmix64).
+struct Rng(u64);
+
+impl Rng {
+    fn below(&mut self, bound: u64) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        (z ^ (z >> 31)) % bound
+    }
+
+    fn sequence(&mut self, len: usize) -> Vec<u8> {
+        (0..len).map(|_| b"ACGT"[self.below(4) as usize]).collect()
+    }
+}
+
+/// The cost of a gap operation of type `operation` after an operation with gap type `previous`.
+fn gap_cost(costs: &GapAffineCosts<U32Cost>, previous: GapType, operation: GapType) -> u32 {
+    if previous == operation {
+        costs.gap_extend
+    } else {
+        costs.gap_open
+    }
+    .as_primitive()
+}
+
+/// Computes the minimum cost of an anchor-free alignment from `start` to all primary coordinates up to `end`
+/// with a plain Dijkstra over the states `(coordinates, gap type, profile)`, without domination.
+///
+/// This is how the gaps were filled before the Pareto prune list.
+fn reference_costs(
+    sequences: &AlignmentSequences,
+    start: PrimaryAlignmentCoordinates,
+    end: PrimaryAlignmentCoordinates,
+    anchor_k: u8,
+    max_anchor_mutations: u8,
+    costs: &GapAffineCosts<U32Cost>,
+) -> HashMap<PrimaryAlignmentCoordinates, u32> {
+    let parameters = HistoryProfileParameters::new(anchor_k, max_anchor_mutations);
+    let mut min_costs = HashMap::new();
+    let mut distances = HashMap::new();
+    let mut heap = BinaryHeap::new();
+    let root = (
+        (start.a(), start.b()),
+        GapType::None,
+        HistoryProfile::empty(),
+    );
+    distances.insert(root, 0u32);
+    heap.push(Reverse((0u32, root)));
+
+    while let Some(Reverse((cost, state))) = heap.pop() {
+        if distances[&state] < cost {
+            continue;
+        }
+        let ((a, b), gap_type, profile) = state;
+        let min_cost = min_costs
+            .entry(PrimaryAlignmentCoordinates::new(a, b))
+            .or_insert(u32::MAX);
+        *min_cost = (*min_cost).min(cost);
+
+        let mut successors = Vec::new();
+        if a < end.a() && b < end.b() {
+            let (ca, cb) = sequences.primary_characters(PrimaryAlignmentCoordinates::new(a, b));
+            if ca == cb {
+                successors.push((
+                    (a + 1, b + 1),
+                    GapType::None,
+                    AlignmentHistoryOperation::Match,
+                    0,
+                ));
+            } else {
+                successors.push((
+                    (a + 1, b + 1),
+                    GapType::None,
+                    AlignmentHistoryOperation::Substitution,
+                    costs.substitution.as_primitive(),
+                ));
+            }
+        }
+        if a < end.a() {
+            successors.push((
+                (a + 1, b),
+                GapType::InB,
+                AlignmentHistoryOperation::GapInB,
+                gap_cost(costs, gap_type, GapType::InB),
+            ));
+        }
+        if b < end.b() {
+            successors.push((
+                (a, b + 1),
+                GapType::InA,
+                AlignmentHistoryOperation::GapInA,
+                gap_cost(costs, gap_type, GapType::InA),
+            ));
+        }
+
+        for (coordinates, gap_type, operation, operation_cost) in successors {
+            if let Some(profile) = profile.try_extend(operation, parameters) {
+                let successor = (coordinates, gap_type, profile);
+                let cost = cost + operation_cost;
+                if distances
+                    .get(&successor)
+                    .is_none_or(|&distance| cost < distance)
+                {
+                    distances.insert(successor, cost);
+                    heap.push(Reverse((cost, successor)));
+                }
+            }
+        }
+    }
+
+    min_costs
+}
+
+/// Checks that the alignment is a valid anchor-free alignment from `start` to `end` with the given cost.
+#[expect(clippy::too_many_arguments)]
+fn check_alignment(
+    sequences: &AlignmentSequences,
+    start: PrimaryAlignmentCoordinates,
+    end: PrimaryAlignmentCoordinates,
+    anchor_k: u8,
+    max_anchor_mutations: u8,
+    costs: &GapAffineCosts<U32Cost>,
+    alignment: &[(usize, AlignmentType)],
+    expected_cost: u32,
+) {
+    let parameters = HistoryProfileParameters::new(anchor_k, max_anchor_mutations);
+    let mut coordinates = start;
+    let mut gap_type = GapType::None;
+    let mut profile = HistoryProfile::empty();
+    let mut cost = 0;
+
+    for (multiplicity, alignment_type) in alignment {
+        for _ in 0..*multiplicity {
+            let (operation, next_gap_type, operation_cost, next) = match alignment_type {
+                AlignmentType::Match | AlignmentType::Substitution => {
+                    let (ca, cb) = sequences.primary_characters(coordinates);
+                    assert_eq!(
+                        ca == cb,
+                        *alignment_type == AlignmentType::Match,
+                        "{alignment:?}"
+                    );
+                    if ca == cb {
+                        (AlignmentHistoryOperation::Match, GapType::None, 0, (1, 1))
+                    } else {
+                        (
+                            AlignmentHistoryOperation::Substitution,
+                            GapType::None,
+                            costs.substitution.as_primitive(),
+                            (1, 1),
+                        )
+                    }
+                }
+                AlignmentType::GapA => (
+                    AlignmentHistoryOperation::GapInA,
+                    GapType::InA,
+                    gap_cost(costs, gap_type, GapType::InA),
+                    (0, 1),
+                ),
+                AlignmentType::GapB => (
+                    AlignmentHistoryOperation::GapInB,
+                    GapType::InB,
+                    gap_cost(costs, gap_type, GapType::InB),
+                    (1, 0),
+                ),
+                other => panic!("Unexpected alignment type {other:?}"),
+            };
+            profile = profile
+                .try_extend(operation, parameters)
+                .unwrap_or_else(|| panic!("Alignment contains an anchor: {alignment:?}"));
+            gap_type = next_gap_type;
+            cost += operation_cost;
+            coordinates = PrimaryAlignmentCoordinates::new(
+                coordinates.a() + next.0,
+                coordinates.b() + next.1,
+            );
+            assert!(coordinates.a() <= end.a() && coordinates.b() <= end.b());
+        }
+    }
+
+    assert_eq!(coordinates, end, "{alignment:?}");
+    assert_eq!(cost, expected_cost, "{alignment:?}");
+}
+
+/// Checks that the additional targets contain exactly the reference minimum cost of every coordinate within the cost limit.
+fn check_additional_targets(
+    additional_targets: &[(PrimaryAlignmentCoordinates, U32Cost)],
+    reference: &HashMap<PrimaryAlignmentCoordinates, u32>,
+    cost_limit: u32,
+) {
+    let mut min_costs = HashMap::new();
+    for (coordinates, cost) in additional_targets {
+        let min_cost = min_costs.entry(*coordinates).or_insert(u32::MAX);
+        *min_cost = (*min_cost).min(cost.as_primitive());
+    }
+    let expected: HashMap<_, _> = reference
+        .iter()
+        .filter(|(_, cost)| **cost <= cost_limit)
+        .map(|(coordinates, cost)| (*coordinates, *cost))
+        .collect();
+    assert_eq!(min_costs, expected);
+}
+
+/// The aligner finds the same costs as a search without domination, and returns valid optimal alignments,
+/// for random sequences and random costs, including zero costs and gap extend costs larger than gap open costs.
+#[test]
+fn costs_match_search_without_domination() {
+    let mut rng = Rng(0x0224_9a9f);
+    for case in 0..1000 {
+        let anchor_k = 1 + rng.below(6) as u8;
+        let max_anchor_mutations = rng.below(4).min(u64::from(anchor_k) - 1) as u8;
+        let len1 = rng.below(13) as usize;
+        let len2 = rng.below(13) as usize;
+        // Similar sequences have long anchor-like subalignments, which the aligner must avoid.
+        let seq1 = rng.sequence(len1);
+        let seq2 = if case % 2 == 0 {
+            let mut seq2 = seq1.clone();
+            seq2.truncate(len2);
+            for _ in 0..rng.below(3) {
+                if !seq2.is_empty() {
+                    let index = rng.below(seq2.len() as u64) as usize;
+                    seq2[index] = b"ACGT"[rng.below(4) as usize];
+                }
+            }
+            seq2
+        } else {
+            rng.sequence(len2)
+        };
+        let costs = if case % 3 == 0 {
+            GapAffineCosts::new(U32Cost::from(2u8), U32Cost::from(3u8), U32Cost::from(1u8))
+        } else {
+            GapAffineCosts::new(
+                U32Cost::from_primitive(rng.below(5) as u32),
+                U32Cost::from_primitive(rng.below(5) as u32),
+                U32Cost::from_primitive(rng.below(5) as u32),
+            )
+        };
+        let sequences = AlignmentSequences::new_complete(seq1, seq2);
+        let full_end = sequences.primary_end();
+        let start = PrimaryAlignmentCoordinates::new(
+            rng.below(full_end.a() as u64 + 1) as usize,
+            rng.below(full_end.b() as u64 + 1) as usize,
+        );
+        let end = PrimaryAlignmentCoordinates::new(
+            start.a() + rng.below((full_end.a() - start.a()) as u64 + 1) as usize,
+            start.b() + rng.below((full_end.b() - start.b()) as u64 + 1) as usize,
+        );
+        let mut aligner =
+            GapAffineAligner::new(&sequences, &costs, &rc_fn, anchor_k, max_anchor_mutations);
+
+        // Align from start to end.
+        let reference = reference_costs(
+            &sequences,
+            start,
+            end,
+            anchor_k,
+            max_anchor_mutations,
+            &costs,
+        );
+        let mut additional_targets = Vec::new();
+        let (cost, alignment) =
+            aligner.align(start, end, &mut additional_targets, &mut PanicOnExtend);
+        if let Some(&expected_cost) = reference.get(&end) {
+            assert_eq!(cost.as_primitive(), expected_cost, "case {case}");
+            check_alignment(
+                &sequences,
+                start,
+                end,
+                anchor_k,
+                max_anchor_mutations,
+                &costs,
+                &alignment.alignment,
+                expected_cost,
+            );
+            check_additional_targets(&additional_targets, &reference, expected_cost);
+        } else {
+            assert_eq!(cost, U32Cost::max_value(), "case {case}");
+            assert!(alignment.alignment.is_empty());
+        }
+
+        // Align from start until a cost limit, reusing the aligner.
+        let reference = reference_costs(
+            &sequences,
+            start,
+            full_end,
+            anchor_k,
+            max_anchor_mutations,
+            &costs,
+        );
+        let cost_limit = rng.below(12) as u32;
+        let mut additional_targets = Vec::new();
+        aligner.align_until_cost_limit(
+            start,
+            U32Cost::from_primitive(cost_limit),
+            &mut additional_targets,
+            &mut PanicOnExtend,
+        );
+        check_additional_targets(&additional_targets, &reference, cost_limit);
+    }
+}
+
+/// Storing the cost table in the node cost does not make the nodes larger.
+#[test]
+fn node_size() {
+    use generic_a_star::cost::U64Cost;
+
+    assert_eq!(size_of::<super::algo::Node<U32Cost>>(), 56);
+    assert_eq!(size_of::<super::algo::Node<U64Cost>>(), 64);
 }
