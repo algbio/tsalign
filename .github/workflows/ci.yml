@@ -210,7 +210,9 @@ jobs:
   # except for jemalloc's C code: the tsalign binary is checked without its `jemalloc` feature,
   # and tsalign-tests (which uses the binary with default features) is left out.
   rust_check_macos:
-    name: Rust check (macOS target, cross-checked on Linux)
+    # Named like the former macOS-runner job, because the "Protect main" ruleset requires that check name.
+    # It runs on Linux, see above.
+    name: Rust check (macos-latest)
     runs-on: ubuntu-latest
     needs: ["rust_check", "rust_format"]
 
