@@ -12,9 +12,9 @@ Start with full-length DNA pairs and a shared scoring configuration. Begin with 
 
 Ship one versioned metric file inside `lib_tsaialign`. Use it by default. When the caller supplies a metric, compare its parsed scoring configuration with the bundled version. Accept an equivalent configuration and return a descriptive error on mismatch before alignment. Use the same metric for scoring, trace validation and benchmark comparisons.
 
-Choose the numerical values before implementing this interface. The [classic default](../lib_tsalign/default_config.tsa) and [chainer default](../lib_ts_chainalign/default_config.tsa) differ in alphabet, switch base costs, offsets, tract lengths and secondary edit costs.
+The [v1 metric](../lib_tsaialign/metric-v1.tsa) uses the [chainer default](../lib_ts_chainalign/default_config.tsa) with four changes. The forward events (repeats) RRF, RQF, QRF and QQF have infinite base cost. Reverse template switch mutations (TSMs) retain base cost 2 for all four ancestor/descendant combinations. All remaining chainer settings carry over unchanged.
 
-Acceptance checks for the future API:
+Acceptance checks:
 
 - Omitted and explicitly equivalent metrics select identical scoring. A changed cost produces a mismatch error.
 - Exercise pairs at 1,024 bp and above, including a pair with only one input above the target. Input length alone must not trigger rejection at this threshold.

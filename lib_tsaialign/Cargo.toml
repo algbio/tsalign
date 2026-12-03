@@ -7,3 +7,9 @@ edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 publish = false
+
+[dependencies]
+compact-genome.workspace = true
+generic_a_star.workspace = true
+lib_tsalign = { path = "../lib_tsalign" }
+thiserror.workspace = true

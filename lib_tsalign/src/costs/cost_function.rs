@@ -23,6 +23,21 @@ pub struct CostFunction<SourceType, Cost> {
     function: Vec<(SourceType, Cost)>,
 }
 
+impl<SourceType: PartialEq, Cost: PartialEq> CostFunction<SourceType, Cost> {
+    /// Compare domains and values, ignoring breakpoints that repeat the preceding cost.
+    pub fn same_values(&self, other: &Self) -> bool {
+        fn changes<S, C: PartialEq>(points: &[(S, C)]) -> impl Iterator<Item = &(S, C)> {
+            points.first().into_iter().chain(
+                points
+                    .windows(2)
+                    .filter(|pair| pair[0].1 != pair[1].1)
+                    .map(|pair| &pair[1]),
+            )
+        }
+        changes(&self.function).eq(changes(&other.function))
+    }
+}
+
 impl<SourceType: Bounded, Cost: Bounded> CostFunction<SourceType, Cost> {
     /// Constructs a cost function that returns `Cost::MAX` for all input values.
     pub fn new_max() -> Self {
