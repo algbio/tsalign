@@ -5,7 +5,7 @@
 
 use compact_genome::implementation::alphabets::dna_alphabet::DnaAlphabet;
 use generic_a_star::cost::U32Cost;
-use lib_tsalign::config::TemplateSwitchConfig;
+use lib_tsalign::{alignment_result::AlignmentResult, config::TemplateSwitchConfig};
 use thiserror::Error;
 
 /// The fixed scoring metric in the plain tsalign configuration format.
@@ -20,6 +20,28 @@ pub enum MetricError {
     Invalid(#[from] lib_tsalign::error::Error),
     #[error("The supplied scoring configuration differs from tsaialign metric v1")]
     Mismatch,
+}
+
+/// Errors returned by the experimental full-length aligner.
+#[derive(Debug, Error)]
+pub enum AlignError {
+    #[error(transparent)]
+    Metric(#[from] MetricError),
+    #[error("tsaialign alignment is not implemented yet")]
+    NotImplemented,
+}
+
+/// Align two full-length DNA sequences supplied as ASCII bytes.
+///
+/// Metric validation precedes alignment. The current stub returns
+/// [`AlignError::NotImplemented`] for every pair with a valid metric.
+pub fn align(
+    _reference: &[u8],
+    _query: &[u8],
+    metric: Option<&str>,
+) -> Result<AlignmentResult<U32Cost>, AlignError> {
+    resolve_metric(metric)?;
+    Err(AlignError::NotImplemented)
 }
 
 /// Resolve an optional plain-text metric to the bundled v1 configuration.
@@ -56,8 +78,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn stub_propagates_metric_errors_before_reporting_its_status() {
+        for metric in [None, Some(METRIC_V1)] {
+            assert!(matches!(
+                align(b"AC", b"AG", metric),
+                Err(AlignError::NotImplemented)
+            ));
+        }
+        let changed = METRIC_V1.replace("rrr_cost = 2", "rrr_cost = 3");
+        assert!(matches!(
+            align(b"AC", b"AG", Some(&changed)),
+            Err(AlignError::Metric(MetricError::Mismatch))
+        ));
+    }
+
+    #[test]
     fn only_four_repeat_base_costs_differ_from_chainer() {
-        let mut expected: Metric = include_str!("../../lib_ts_chainalign/default_config.tsa")
+        let mut expected: Metric = lib_ts_chainalign::costs::DEFAULT_CONFIG_TSA
             .parse()
             .unwrap();
         let forbidden = u32::MAX.into();

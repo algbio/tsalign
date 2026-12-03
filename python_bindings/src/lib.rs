@@ -1,7 +1,7 @@
 use std::io;
 
 use compact_genome::implementation::alphabets::dna_alphabet_or_n::DnaAlphabetOrN;
-use generic_a_star::AStarError;
+use generic_a_star::{AStarError, cost::U32Cost};
 use lib_tsalign::{
     Aligner,
     alignment_geometry::{AlignmentCoordinates, AlignmentRange},
@@ -226,10 +226,45 @@ impl TSAligner {
     }
 }
 
+fn binding_result(
+    py: Python<'_>,
+    result: AlignmentResult<U32Cost>,
+) -> PyResult<Option<TSPairwiseAlignment>> {
+    match result {
+        AlignmentResult::WithTarget { .. } => {
+            // The aligner computes 32-bit costs, while the result type of the bindings has 64-bit costs.
+            // Both serialise the costs as plain integers.
+            let result: AlignmentResult<U64Cost> = depythonize(&pythonize(py, &result)?)?;
+            Ok(Some(TSPairwiseAlignment { result }))
+        }
+        AlignmentResult::WithoutTarget { .. } => Ok(None),
+    }
+}
+
+#[pyfunction]
+#[pyo3(signature = (reference, query, costs=None))]
+fn tsaialign(
+    py: Python<'_>,
+    reference: Bound<'_, PyAny>,
+    query: Bound<'_, PyAny>,
+    costs: Option<&str>,
+) -> PyResult<Option<TSPairwiseAlignment>> {
+    let result = lib_tsaialign::align(&py_to_str(reference)?, &py_to_str(query)?, costs).map_err(
+        |error| match error {
+            lib_tsaialign::AlignError::Metric(_) => PyValueError::new_err(error.to_string()),
+            lib_tsaialign::AlignError::NotImplemented => {
+                pyo3::exceptions::PyNotImplementedError::new_err(error.to_string())
+            }
+        },
+    )?;
+    binding_result(py, result)
+}
+
 /// Bindings for the `lib_tsalign` library.
 #[pymodule(name = "_tsalign")]
 fn tsalign(m: &Bound<'_, PyModule>) -> PyResult<()> {
     pyo3_log::init();
+    m.add_function(wrap_pyfunction!(tsaialign, m)?)?;
     m.add_class::<TSPairwiseAlignment>()?;
     m.add_class::<TSAligner>()?;
     m.add_class::<chain::TSChainAligner>()?;

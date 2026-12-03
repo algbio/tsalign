@@ -215,3 +215,13 @@ def test_arena_full_error_is_a_memory_error():
     # A full arena cannot be provoked from Python (it needs 2^32 nodes), see the Rust tests of lib_tsalign.
     assert issubclass(tsalign.ArenaFullError, MemoryError)
     assert "arena_index" in tsalign.ArenaFullError.__doc__
+
+
+def test_tsaialign_stub_and_metric_errors():
+    metric = pathlib.Path(__file__).resolve().parents[2] / "lib_tsaialign" / "metric-v1.tsa"
+    for kwargs in ({}, {"costs_file": metric}, {"costs": metric.read_text() + "\n"}):
+        with pytest.raises(NotImplementedError, match="tsaialign alignment is not implemented"):
+            tsalign.align(REFERENCE, QUERY, method="tsaialign", **kwargs)
+
+    with pytest.raises(ValueError, match="differs from tsaialign metric v1"):
+        tsalign.align(REFERENCE, QUERY, method="tsaialign", costs=tsalign.CHAIN_ALIGNER_DEFAULT_COSTS)

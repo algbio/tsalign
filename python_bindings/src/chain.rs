@@ -28,16 +28,13 @@ use lib_ts_chainalign::{
 };
 use lib_tsalign::{
     alignment_geometry::{AlignmentCoordinates, AlignmentRange},
-    alignment_result::AlignmentResult,
     config::TemplateSwitchConfig,
-    costs::U64Cost,
 };
 use log::info;
 use pyo3::{
     exceptions::{PyFileNotFoundError, PyIOError, PyValueError},
     prelude::*,
 };
-use pythonize::{depythonize, pythonize};
 
 use crate::{
     TSPairwiseAlignment, gap_characters_to_ascii, parse_arena_index, py_to_str, search_error,
@@ -538,14 +535,6 @@ impl TSChainAligner {
             })
         })?;
 
-        match result {
-            AlignmentResult::WithTarget { .. } => {
-                // tschainalign computes 32-bit costs, while the result type of the bindings has 64-bit costs.
-                // Both serialise the costs as plain integers.
-                let result: AlignmentResult<U64Cost> = depythonize(&pythonize(py, &result)?)?;
-                Ok(Some(TSPairwiseAlignment { result }))
-            }
-            AlignmentResult::WithoutTarget { .. } => Ok(None),
-        }
+        super::binding_result(py, result)
     }
 }
