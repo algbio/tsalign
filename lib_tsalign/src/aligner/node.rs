@@ -10,7 +10,11 @@ use compact_genome::interface::sequence::GenomeSequence;
 use generic_a_star::{AStarNode, cost::AStarCost};
 use num_traits::{Bounded, CheckedAdd, Zero};
 
-use super::{Context, GapType, Identifier, TemplateSwitchAncestor, TemplateSwitchDescendant};
+use super::{
+    Context, GapType, Identifier, TemplateSwitchAncestor, TemplateSwitchDescendant,
+    coordinates::{CoordinateOffset, coordinate, index, offset},
+    edge_type::EdgeType,
+};
 use crate::{
     aligner::strategies::descendant::TemplateSwitchDescendantStrategy,
     alignment_result::AlignmentType, config::BaseCost, costs::cost_function::CostFunction,
@@ -31,7 +35,7 @@ pub struct Node<Strategies: AlignmentStrategySelector> {
 pub struct NodeData<PrimaryExtraData: Copy, Cost> {
     pub(super) identifier: Identifier<PrimaryExtraData>,
     pub(super) predecessor: Option<Identifier<PrimaryExtraData>>,
-    pub(super) predecessor_edge_type: AlignmentType,
+    pub(super) predecessor_edge_type: EdgeType,
     pub(super) cost: Cost,
     pub(super) a_star_lower_bound: Cost,
 }
@@ -70,7 +74,10 @@ impl<Strategies: AlignmentStrategySelector> AStarNode for Node<Strategies> {
     }
 
     fn predecessor_edge_type(&self) -> Option<Self::EdgeType> {
-        Some(self.node_data.predecessor_edge_type)
+        Some(self.node_data.predecessor_edge_type.to_alignment_type(
+            &self.node_data.identifier,
+            self.node_data.predecessor.as_ref(),
+        ))
     }
 }
 
@@ -84,8 +91,8 @@ impl<Strategies: AlignmentStrategySelector> Node<Strategies> {
     ) -> Self {
         Self {
             node_data: NodeData::create_root(Identifier::Primary {
-                reference_index,
-                query_index,
+                reference_index: coordinate(reference_index),
+                query_index: coordinate(query_index),
                 gap_type: GapType::None,
                 data: <<Strategies as AlignmentStrategySelector>::PrimaryMatch as PrimaryMatchStrategy<
                 <Strategies as AlignmentStrategySelector>::Cost,
@@ -234,7 +241,7 @@ impl<Strategies: AlignmentStrategySelector> Node<Strategies> {
                         rr_qq_offset_costs
                     }
                 };
-                let cost_increment = cost_function.evaluate(template_switch_first_offset);
+                let cost_increment = cost_function.evaluate(&offset(*template_switch_first_offset));
 
                 if base_cost != Strategies::Cost::max_value()
                     && cost_increment != Strategies::Cost::max_value()
@@ -250,7 +257,7 @@ impl<Strategies: AlignmentStrategySelector> Node<Strategies> {
                                 ancestor: *template_switch_ancestor,
                                 direction: *template_switch_direction,
                                 uncertainty_range: None,
-                                first_offset: *template_switch_first_offset,
+                                first_offset: offset(*template_switch_first_offset),
                             },
                             context,
                         ))
@@ -268,7 +275,7 @@ impl<Strategies: AlignmentStrategySelector> Node<Strategies> {
     >(
         &self,
         cost_increment: Strategies::Cost,
-        successor_template_switch_first_offset: isize,
+        successor_template_switch_first_offset: CoordinateOffset,
         context: &Context<SubsequenceType, Strategies>,
     ) -> Option<Self> {
         if cost_increment == Strategies::Cost::max_value() {
@@ -302,7 +309,7 @@ impl<Strategies: AlignmentStrategySelector> Node<Strategies> {
                 ancestor: template_switch_ancestor,
                 direction: template_switch_direction,
                 uncertainty_range: None,
-                first_offset: successor_template_switch_first_offset,
+                first_offset: offset(successor_template_switch_first_offset),
             },
             context,
         ))
@@ -339,18 +346,20 @@ impl<Strategies: AlignmentStrategySelector> Node<Strategies> {
             TemplateSwitchDescendant::Query => entrance_query_index,
         };
 
-        let ancestor_index = (match template_switch_ancestor {
-            TemplateSwitchAncestor::Reference => entrance_reference_index,
-            TemplateSwitchAncestor::Query => entrance_query_index,
-        } as isize
-            + template_switch_first_offset) as usize;
+        let ancestor_index = coordinate(
+            (index(match template_switch_ancestor {
+                TemplateSwitchAncestor::Reference => entrance_reference_index,
+                TemplateSwitchAncestor::Query => entrance_query_index,
+            }) as isize
+                + offset(template_switch_first_offset)) as usize,
+        );
 
         match template_switch_ancestor {
             TemplateSwitchAncestor::Reference => {
-                debug_assert!(ancestor_index <= context.reference.len(), "{self}")
+                debug_assert!(index(ancestor_index) <= context.reference.len(), "{self}")
             }
             TemplateSwitchAncestor::Query => {
-                debug_assert!(ancestor_index <= context.query.len(), "{self}")
+                debug_assert!(index(ancestor_index) <= context.query.len(), "{self}")
             }
         }
 
@@ -488,11 +497,11 @@ impl<Strategies: AlignmentStrategySelector> Node<Strategies> {
                 template_switch_ancestor,
                 template_switch_direction,
                 descendant_index,
-                anti_descendant_gap: length.try_into().unwrap(),
+                anti_descendant_gap: CoordinateOffset::from(length),
             },
             cost_increment,
             AlignmentType::TemplateSwitchExit {
-                anti_descendant_gap: length.try_into().unwrap(),
+                anti_descendant_gap: index(length) as isize,
             },
             context,
         ))
@@ -503,7 +512,7 @@ impl<Strategies: AlignmentStrategySelector> Node<Strategies> {
     >(
         &self,
         cost_increment: Strategies::Cost,
-        successor_anti_descendant_gap: isize,
+        successor_anti_descendant_gap: CoordinateOffset,
         context: &Context<SubsequenceType, Strategies>,
     ) -> Option<Self> {
         if cost_increment == Strategies::Cost::max_value() {
@@ -535,7 +544,7 @@ impl<Strategies: AlignmentStrategySelector> Node<Strategies> {
             },
             cost_increment,
             AlignmentType::TemplateSwitchExit {
-                anti_descendant_gap: successor_anti_descendant_gap,
+                anti_descendant_gap: offset(successor_anti_descendant_gap),
             },
             context,
         ))
@@ -566,31 +575,32 @@ impl<Strategies: AlignmentStrategySelector> Node<Strategies> {
 
         let (reference_index, query_index) = match template_switch_descendant {
             TemplateSwitchDescendant::Reference => {
-                let query_index = entrance_query_index as isize + anti_descendant_gap;
+                let query_index =
+                    index(entrance_query_index) as isize + offset(anti_descendant_gap);
 
                 // TODO the latter condition should never be true if we generate TS exit nodes correctly.
                 if query_index < 0 || query_index as usize > context.query.len() {
                     return None;
                 }
 
-                (descendant_index, query_index as usize)
+                (descendant_index, coordinate(query_index as usize))
             }
             TemplateSwitchDescendant::Query => {
-                let reference_index = entrance_reference_index as isize + anti_descendant_gap;
+                let reference_index =
+                    index(entrance_reference_index) as isize + offset(anti_descendant_gap);
 
                 // TODO the latter condition should never be true if we generate TS exit nodes correctly.
                 if reference_index < 0 || reference_index as usize > context.reference.len() {
                     return None;
                 }
 
-                (reference_index as usize, descendant_index)
+                (coordinate(reference_index as usize), descendant_index)
             }
         };
-
-        debug_assert!(reference_index != usize::MAX, "{self:?}");
-        debug_assert!(query_index != usize::MAX, "{self:?}");
-        debug_assert!(reference_index < isize::MAX as usize, "{self:?}");
-        debug_assert!(query_index < isize::MAX as usize, "{self:?}");
+        let alignment_type = AlignmentType::PrimaryReentry {
+            reference_index: index(reference_index),
+            query_index: index(query_index),
+        };
 
         Some(self.generate_successor(
             Identifier::PrimaryReentry {
@@ -599,10 +609,10 @@ impl<Strategies: AlignmentStrategySelector> Node<Strategies> {
                 gap_type: GapType::None,
                 data: <<Strategies as AlignmentStrategySelector>::PrimaryMatch as PrimaryMatchStrategy<
                 <Strategies as AlignmentStrategySelector>::Cost,
-            >>::generate_successor_identifier_primary_extra_data(identifier, AlignmentType::PrimaryReentry {reference_index, query_index}, context),
+            >>::generate_successor_identifier_primary_extra_data(identifier, alignment_type, context),
             },
             cost_increment,
-            AlignmentType::PrimaryReentry {reference_index, query_index},
+            alignment_type,
             context,
         ))
     }
@@ -635,14 +645,17 @@ impl<Strategies: AlignmentStrategySelector> Node<Strategies> {
         };
 
         let reference_index =
-            usize::try_from(isize::try_from(reference_index).unwrap() + delta_reference).ok()?;
+            usize::try_from((index(reference_index) as isize).checked_add(delta_reference)?)
+                .ok()?;
         let query_index =
-            usize::try_from(isize::try_from(query_index).unwrap() + delta_query).ok()?;
+            usize::try_from((index(query_index) as isize).checked_add(delta_query)?).ok()?;
 
         // Index == length is valid, it is the end of the sequence.
         if reference_index > context.reference.len() || query_index > context.query.len() {
             return None;
         }
+        let reference_index = coordinate(reference_index);
+        let query_index = coordinate(query_index);
 
         Some(self.generate_successor(
             Identifier::PrimaryReentry {
@@ -693,7 +706,7 @@ impl<PrimaryExtraData: Copy, Cost: AStarCost> NodeData<PrimaryExtraData, Cost> {
         Self {
             identifier,
             predecessor: None,
-            predecessor_edge_type: AlignmentType::Root,
+            predecessor_edge_type: EdgeType::Root,
             cost: Cost::zero(),
             a_star_lower_bound: Cost::zero(),
         }
@@ -710,7 +723,7 @@ impl<PrimaryExtraData: Copy, Cost: AStarCost> NodeData<PrimaryExtraData, Cost> {
         Self {
             identifier,
             predecessor: Some(self.identifier),
-            predecessor_edge_type: alignment_type,
+            predecessor_edge_type: EdgeType::from_alignment_type(alignment_type),
             cost,
             a_star_lower_bound,
         }
@@ -753,7 +766,11 @@ where
         if let Some(predecessor) = predecessor {
             write!(f, "predecessor: {predecessor}; ")?;
         }
-        write!(f, "alignment_type: {predecessor_edge_type}; ")?;
+        write!(
+            f,
+            "alignment_type: {}; ",
+            predecessor_edge_type.to_alignment_type(identifier, predecessor.as_ref())
+        )?;
         write!(f, "cost: {cost} + {a_star_lower_bound}; ")?;
         write!(f, "strategies: {strategies}")
     }

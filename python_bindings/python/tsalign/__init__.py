@@ -291,8 +291,10 @@ class Aligner:
             If a sequence contains a character that is not part of the DNA
             alphabet (``A``, ``C``, ``G``, ``T``, ``N``) after removing
             ``gap_characters``, if ``gap_characters`` contains non-ASCII
-            characters, or if the range does not fit the sequences without
-            gap characters.
+            characters, if the range does not fit the sequences without
+            gap characters, or if a sequence is longer than 65535 characters
+            without gap characters (use :class:`ChainAligner` for longer
+            sequences).
         ArenaFullError
             If the search needs more nodes at the same time than the
             ``arena_index`` of the aligner allows.  Create the aligner with

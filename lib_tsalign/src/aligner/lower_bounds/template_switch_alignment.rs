@@ -17,6 +17,7 @@ use crate::{
     aligner::{
         Context, Identifier,
         context::{DynamicStrategies, Memory},
+        coordinates::index,
         strategies::{
             AlignmentStrategySelection,
             chaining::NoChainingStrategy,
@@ -147,6 +148,8 @@ impl<Cost: AStarCost> TemplateSwitchAlignmentLowerBoundMatrix<Cost> {
                     data,
                     ..
                 } => {
+                    let reference_index = index(reference_index);
+                    let query_index = index(query_index);
                     if reference_index <= reference_length
                         && query_index <= query_length
                         && (data >= target_min_available_primary_matches || (reference_index == 0 && query_index == 0))

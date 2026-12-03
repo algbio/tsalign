@@ -119,6 +119,13 @@ If a search needs more nodes, tsalign stops with an error message (not a panic).
 Then rerun it with `--arena-index u64`, which removes the limit at the cost of slightly more memory per node (about 3 % in total for the classic aligner).
 The option applies to both alignment methods and does not change the alignment.
 
+#### Sequence length of the classic aligner
+
+The classic aligner (`--alignment-method a-star-template-switch`, the default) stores sequence positions in 16 bits to keep its search nodes small.
+So it supports sequences of at most 65535 characters, counted after removing the skip characters.
+The limit applies to the whole sequences also if an alignment range is given, because template switches may jump outside of the range.
+Longer sequences are rejected with an error message; use the chaining aligner (`--alignment-method a-star-chain-ts`) for them.
+
 ### Modifying the cost function
 
 We designed tsalign to allow for very detailed alignment costs regarding not just the gap-affine alignment, but also the geometry of a TSM.

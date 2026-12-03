@@ -216,3 +216,43 @@ fn tsnax_disc1_473() {
     println!("{sample_alignment}");
     assert_eq!(result.statistics().cost, r64(8.0));
 }
+
+/// The node type of the classic aligner with the strategies of the CLI defaults
+/// (`--ts-min-length-strategy lookahead`, `--ts-total-length-strategy maximise`).
+type DefaultCliStrategies = AlignmentStrategySelection<
+    DnaAlphabet,
+    U64Cost,
+    AntiDiagonalNodeOrdStrategy,
+    LookaheadTemplateSwitchMinLengthStrategy<U64Cost>,
+    NoChainingStrategy<U64Cost>,
+    NoTemplateSwitchCountStrategy,
+    AllowSecondaryDeletionStrategy,
+    NoShortcutStrategy<U64Cost>,
+    AllowPrimaryMatchStrategy,
+    crate::aligner::strategies::primary_range::RangePrunePrimaryRangeStrategy,
+    crate::aligner::strategies::template_switch_total_length::MaxTemplateSwitchTotalLengthStrategy,
+    AnyTemplateSwitchDescendantStrategy,
+>;
+
+/// The sizes of the A* nodes of the classic aligner, see issue #296.
+///
+/// Before the narrow [coordinates](crate::aligner::coordinates), a node had 144 bytes
+/// (identifier 48, predecessor 48, edge type 24).
+/// The coordinate offsets are 32 bits wide, because 16 bits would not make the node smaller.
+#[test]
+fn node_sizes() {
+    use crate::aligner::{
+        Identifier, Node, NodeData, edge_type::EdgeType, strategies::AlignmentStrategiesNodeMemory,
+    };
+    use std::mem::size_of;
+
+    assert_eq!(size_of::<Identifier<()>>(), 16);
+    assert_eq!(size_of::<Option<Identifier<()>>>(), 16);
+    assert_eq!(size_of::<EdgeType>(), 8);
+    assert_eq!(size_of::<NodeData<(), U64Cost>>(), 56);
+    assert_eq!(
+        size_of::<AlignmentStrategiesNodeMemory<DefaultCliStrategies>>(),
+        8
+    );
+    assert_eq!(size_of::<Node<DefaultCliStrategies>>(), 64);
+}

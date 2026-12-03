@@ -623,7 +623,7 @@ impl<AlphabetType: Alphabet> Aligner<AlphabetType> {
         data: QueryData<SubsequenceType>,
         count_strategy_memory: TC::Memory,
     ) -> Result<AlignmentResult<U64Cost>, AlignerError> {
-        Ok(template_switch_distance_a_star_align::<
+        template_switch_distance_a_star_align::<
             AlignmentStrategySelection<
                 AlphabetType,
                 U64Cost,
@@ -657,6 +657,6 @@ impl<AlphabetType: Alphabet> Aligner<AlphabetType> {
             data.extend_beyond_range,
             data.tsm_uncertainty_range_extension_mode,
             count_strategy_memory,
-        )?)
+        )
     }
 }
