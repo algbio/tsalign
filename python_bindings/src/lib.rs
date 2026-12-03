@@ -242,21 +242,37 @@ fn binding_result(
 }
 
 #[pyfunction]
-#[pyo3(signature = (reference, query, costs=None))]
+#[pyo3(signature = (reference, query, costs=None, *, reference_start=None, reference_limit=None, query_start=None, query_limit=None))]
+#[expect(clippy::too_many_arguments)]
 fn tsaialign(
     py: Python<'_>,
     reference: Bound<'_, PyAny>,
     query: Bound<'_, PyAny>,
     costs: Option<&str>,
+    reference_start: Option<usize>,
+    reference_limit: Option<usize>,
+    query_start: Option<usize>,
+    query_limit: Option<usize>,
 ) -> PyResult<Option<TSPairwiseAlignment>> {
-    let result = lib_tsaialign::align(&py_to_str(reference)?, &py_to_str(query)?, costs).map_err(
-        |error| match error {
-            lib_tsaialign::AlignError::Metric(_) => PyValueError::new_err(error.to_string()),
-            lib_tsaialign::AlignError::NotImplemented => {
-                pyo3::exceptions::PyNotImplementedError::new_err(error.to_string())
+    let reference = py_to_str(reference)?;
+    let query = py_to_str(query)?;
+    let range = AlignmentRange::new(
+        reference_start.unwrap_or(0),
+        query_start.unwrap_or(0),
+        reference_limit.unwrap_or(reference.len()),
+        query_limit.unwrap_or(query.len()),
+    );
+    let result =
+        lib_tsaialign::align_in_range(&reference, &query, &range, costs).map_err(|error| {
+            match error {
+                lib_tsaialign::AlignError::Metric(_) | lib_tsaialign::AlignError::Range(_) => {
+                    PyValueError::new_err(error.to_string())
+                }
+                lib_tsaialign::AlignError::NotImplemented => {
+                    pyo3::exceptions::PyNotImplementedError::new_err(error.to_string())
+                }
             }
-        },
-    )?;
+        })?;
     binding_result(py, result)
 }
 

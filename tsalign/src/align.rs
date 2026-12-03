@@ -359,7 +359,7 @@ struct CliPairInput {
 enum AlignmentMethod {
     AStarTemplateSwitch,
     AStarChainTS,
-    /// Experimental full-length aligner with fixed metric v1 (stub).
+    /// Experimental aligner with fixed metric v1 (stub).
     Tsaialign,
 }
 
@@ -475,10 +475,7 @@ fn reject_ignored_arguments(cli: &Cli, matches: &ArgMatches) -> Result<()> {
                     "{flag} is unsupported by tsaialign"
                 );
             }
-            for id in RANGE_ARGUMENTS
-                .iter()
-                .chain(["cost_limit", "arena_index"].iter())
-            {
+            for id in ["cost_limit", "arena_index"] {
                 ensure!(
                     !is_explicit(matches, id),
                     "--{} is unsupported by tsaialign",
@@ -627,24 +624,6 @@ fn execute_with_alphabet<AlphabetType: Alphabet + Debug + Clone + Eq + 'static>(
     reference_record.sequence_handle.make_ascii_uppercase();
     query_record.sequence_handle.make_ascii_uppercase();
 
-    if cli.common.alignment_method == AlignmentMethod::Tsaialign {
-        let metric = cli
-            .common
-            .configuration_directory
-            .as_ref()
-            .map(|directory| {
-                let path = directory.join("config.tsa");
-                std::fs::read_to_string(&path).with_context(|| format!("Error reading {path:?}"))
-            })
-            .transpose()?;
-        let alignment = lib_tsaialign::align(
-            reference_record.sequence_handle.as_bytes(),
-            query_record.sequence_handle.as_bytes(),
-            metric.as_deref(),
-        )?;
-        return write_alignment(&alignment, cli.output);
-    }
-
     // Parse RQ ranges.
     let range = if cli.common.use_embedded_rq_ranges {
         ensure!(
@@ -695,6 +674,25 @@ fn execute_with_alphabet<AlphabetType: Alphabet + Debug + Clone + Eq + 'static>(
             query_record.sequence_handle.len(),
         )?
     };
+    if cli.common.alignment_method == AlignmentMethod::Tsaialign {
+        let metric = cli
+            .common
+            .configuration_directory
+            .as_ref()
+            .map(|directory| {
+                let path = directory.join("config.tsa");
+                std::fs::read_to_string(&path).with_context(|| format!("Error reading {path:?}"))
+            })
+            .transpose()?;
+        let alignment = lib_tsaialign::align_in_range(
+            reference_record.sequence_handle.as_bytes(),
+            query_record.sequence_handle.as_bytes(),
+            &range,
+            metric.as_deref(),
+        )?;
+        return write_alignment(&alignment, cli.output);
+    }
+
     range.validate(
         reference_record.sequence_handle.len(),
         query_record.sequence_handle.len(),

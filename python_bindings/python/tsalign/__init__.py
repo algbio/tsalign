@@ -577,6 +577,11 @@ def _align_tsaialign(
     reference: object,
     query: object,
     *,
+    range: Optional[AlignmentRange] = None,
+    reference_start: Optional[int] = None,
+    reference_limit: Optional[int] = None,
+    query_start: Optional[int] = None,
+    query_limit: Optional[int] = None,
     costs: Optional[str] = None,
     costs_file: Optional[Union[str, os.PathLike]] = None,
 ) -> Optional[Alignment]:
@@ -584,7 +589,17 @@ def _align_tsaialign(
         raise ValueError("Provide at most one of 'costs' or 'costs_file'.")
     if costs_file is not None:
         costs = _read_costs_file(costs_file)
-    inner = _tsaialign(reference, query, costs)
+    if range is not None:
+        reference_start = range.reference_start
+        reference_limit = range.reference_end
+        query_start = range.query_start
+        query_limit = range.query_end
+
+    inner = _tsaialign(
+        reference, query, costs,
+        reference_start=reference_start, reference_limit=reference_limit,
+        query_start=query_start, query_limit=query_limit,
+    )
     return Alignment(inner) if inner is not None else None
 
 
@@ -604,7 +619,8 @@ def align(
     ``"a-star-template-switch"`` (default, :class:`Aligner`),
     ``"a-star-chain-ts"`` (:class:`ChainAligner`), or ``"tsaialign"`` (experimental).
     The tsaialign stub validates the fixed metric (``costs`` or ``costs_file``)
-    and raises :class:`NotImplementedError` when the metric is valid.
+    and the half-open reference/query ranges (same arguments as :meth:`Aligner.align`).
+    It raises :class:`NotImplementedError` after both pass validation.
 
     Keyword arguments that belong to the aligner's constructor (for
     :class:`Aligner`: ``no_ts``, ``min_length_strategy``,

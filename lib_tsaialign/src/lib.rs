@@ -5,7 +5,11 @@
 
 use compact_genome::implementation::alphabets::dna_alphabet::DnaAlphabet;
 use generic_a_star::cost::U32Cost;
-use lib_tsalign::{alignment_result::AlignmentResult, config::TemplateSwitchConfig};
+pub use lib_tsalign::alignment_geometry::AlignmentRange;
+use lib_tsalign::{
+    alignment_geometry::InvalidAlignmentRange, alignment_result::AlignmentResult,
+    config::TemplateSwitchConfig,
+};
 use thiserror::Error;
 
 /// The fixed scoring metric in the plain tsalign configuration format.
@@ -27,20 +31,34 @@ pub enum MetricError {
 pub enum AlignError {
     #[error(transparent)]
     Metric(#[from] MetricError),
+    #[error(transparent)]
+    Range(#[from] InvalidAlignmentRange),
     #[error("tsaialign alignment is not implemented yet")]
     NotImplemented,
 }
 
-/// Align two full-length DNA sequences supplied as ASCII bytes.
-///
-/// Metric validation precedes alignment. The current stub returns
-/// [`AlignError::NotImplemented`] for every pair with a valid metric.
+/// Align both complete DNA sequences, supplied as ASCII bytes.
 pub fn align(
-    _reference: &[u8],
-    _query: &[u8],
+    reference: &[u8],
+    query: &[u8],
+    metric: Option<&str>,
+) -> Result<AlignmentResult<U32Cost>, AlignError> {
+    let range = AlignmentRange::new_complete(reference.len(), query.len());
+    align_in_range(reference, query, &range, metric)
+}
+
+/// Align half-open reference and query ranges within the two complete sequences.
+///
+/// Metric and range validation precede alignment. The current stub returns
+/// [`AlignError::NotImplemented`] after validation.
+pub fn align_in_range(
+    reference: &[u8],
+    query: &[u8],
+    range: &AlignmentRange,
     metric: Option<&str>,
 ) -> Result<AlignmentResult<U32Cost>, AlignError> {
     resolve_metric(metric)?;
+    range.validate(reference.len(), query.len())?;
     Err(AlignError::NotImplemented)
 }
 
@@ -90,6 +108,28 @@ mod tests {
             align(b"AC", b"AG", Some(&changed)),
             Err(AlignError::Metric(MetricError::Mismatch))
         ));
+    }
+
+    #[test]
+    fn stub_validates_reference_and_query_bounds() {
+        for range in [
+            AlignmentRange::new(1, 0, 3, 1),
+            AlignmentRange::new(3, 2, 3, 2),
+        ] {
+            assert!(matches!(
+                align_in_range(b"ACG", b"TT", &range, None),
+                Err(AlignError::NotImplemented)
+            ));
+        }
+        for range in [
+            AlignmentRange::new(2, 0, 1, 1),
+            AlignmentRange::new(0, 0, 3, 3),
+        ] {
+            assert!(matches!(
+                align_in_range(b"ACG", b"TT", &range, None),
+                Err(AlignError::Range(_))
+            ));
+        }
     }
 
     #[test]

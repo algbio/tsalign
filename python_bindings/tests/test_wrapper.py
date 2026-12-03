@@ -225,3 +225,23 @@ def test_tsaialign_stub_and_metric_errors():
 
     with pytest.raises(ValueError, match="differs from tsaialign metric v1"):
         tsalign.align(REFERENCE, QUERY, method="tsaialign", costs=tsalign.CHAIN_ALIGNER_DEFAULT_COSTS)
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"range": AlignmentRange(reference_start=1, reference_end=3, query_end=2)},
+    {"reference_limit": 3, "query_start": 1},
+    # A range object overrides individual endpoints, including its open ends.
+    {"range": AlignmentRange(query_start=len(QUERY)), "reference_limit": 1000},
+])
+def test_tsaialign_accepts_ranges(kwargs):
+    with pytest.raises(NotImplementedError):
+        tsalign.align(REFERENCE, QUERY, method="tsaialign", **kwargs)
+
+
+@pytest.mark.parametrize(("kwargs", "message"), [
+    ({"reference_limit": len(REFERENCE) + 1}, "exceeds the sequences"),
+    ({"range": AlignmentRange(query_start=4, query_end=2)}, "offset after its limit"),
+])
+def test_tsaialign_reports_invalid_ranges(kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        tsalign.align(REFERENCE, QUERY, method="tsaialign", **kwargs)
