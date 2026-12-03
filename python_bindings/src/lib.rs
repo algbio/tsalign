@@ -1,7 +1,7 @@
 use std::io;
 
 use compact_genome::implementation::alphabets::dna_alphabet_or_n::DnaAlphabetOrN;
-use generic_a_star::AStarError;
+use generic_a_star::{AStarError, cost::U32Cost};
 use lib_tsalign::{
     Aligner,
     alignment_geometry::{AlignmentCoordinates, AlignmentRange},
@@ -93,6 +93,13 @@ impl TSPairwiseAlignment {
 fn py_to_str(o: Bound<'_, PyAny>) -> PyResult<Vec<u8>> {
     let str = o.str()?.to_str()?.as_bytes().to_vec();
     Ok(str)
+}
+
+/// Read a string-like Python sequence and remove the caller's ASCII gap characters.
+fn ungapped_sequence(sequence: Bound<'_, PyAny>, gap_characters: &[u8]) -> PyResult<Vec<u8>> {
+    let mut sequence = py_to_str(sequence)?;
+    sequence.retain(|c| !gap_characters.contains(c));
+    Ok(sequence)
 }
 
 fn gap_characters_to_ascii(gap_characters: &str) -> PyResult<Vec<u8>> {
@@ -229,10 +236,70 @@ impl TSAligner {
     }
 }
 
+fn binding_result(
+    py: Python<'_>,
+    result: AlignmentResult<U32Cost>,
+) -> PyResult<Option<TSPairwiseAlignment>> {
+    match result {
+        AlignmentResult::WithTarget { .. } => {
+            // The aligner computes 32-bit costs, while the result type of the bindings has 64-bit costs.
+            // Both serialise the costs as plain integers.
+            let result: AlignmentResult<U64Cost> = depythonize(&pythonize(py, &result)?)?;
+            Ok(Some(TSPairwiseAlignment { result }))
+        }
+        AlignmentResult::WithoutTarget { .. } => Ok(None),
+    }
+}
+
+#[pyfunction]
+#[pyo3(signature = (reference, query, costs=None, *, reference_name="reference", query_name="query", gap_characters="", reference_start=None, reference_limit=None, query_start=None, query_limit=None))]
+#[expect(clippy::too_many_arguments)]
+fn tsaialign(
+    py: Python<'_>,
+    reference: Bound<'_, PyAny>,
+    query: Bound<'_, PyAny>,
+    costs: Option<&str>,
+    reference_name: &str,
+    query_name: &str,
+    gap_characters: &str,
+    reference_start: Option<usize>,
+    reference_limit: Option<usize>,
+    query_start: Option<usize>,
+    query_limit: Option<usize>,
+) -> PyResult<Option<TSPairwiseAlignment>> {
+    let gaps = gap_characters_to_ascii(gap_characters)?;
+    let reference = ungapped_sequence(reference, &gaps)?;
+    let query = ungapped_sequence(query, &gaps)?;
+    let range = AlignmentRange::new(
+        reference_start.unwrap_or(0),
+        query_start.unwrap_or(0),
+        reference_limit.unwrap_or(reference.len()),
+        query_limit.unwrap_or(query.len()),
+    );
+    let result = lib_tsaialign::align_in_range(
+        reference_name,
+        &reference,
+        query_name,
+        &query,
+        &range,
+        costs,
+    )
+    .map_err(|error| match error {
+        lib_tsaialign::AlignError::Metric(_) | lib_tsaialign::AlignError::Range(_) => {
+            PyValueError::new_err(error.to_string())
+        }
+        lib_tsaialign::AlignError::NotImplemented { .. } => {
+            pyo3::exceptions::PyNotImplementedError::new_err(error.to_string())
+        }
+    })?;
+    binding_result(py, result)
+}
+
 /// Bindings for the `lib_tsalign` library.
 #[pymodule(name = "_tsalign")]
 fn tsalign(m: &Bound<'_, PyModule>) -> PyResult<()> {
     pyo3_log::init();
+    m.add_function(wrap_pyfunction!(tsaialign, m)?)?;
     m.add_class::<TSPairwiseAlignment>()?;
     m.add_class::<TSAligner>()?;
     m.add_class::<chain::TSChainAligner>()?;

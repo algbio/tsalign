@@ -9,6 +9,7 @@ from tsalign._tsalign import ArenaFullError  # type: ignore[import]
 from tsalign._tsalign import CHAIN_ALIGNER_DEFAULT_COSTS as _CHAIN_ALIGNER_DEFAULT_COSTS  # type: ignore[import]
 from tsalign._tsalign import ChainAligner as _ChainAligner  # type: ignore[import]
 from tsalign._tsalign import TSPairwiseAlignment as _TSPairwiseAlignment  # type: ignore[import]
+from tsalign._tsalign import tsaialign as _tsaialign  # type: ignore[import]
 from tsalign._types import (
     AlignmentOp,
     AlignmentRange,
@@ -574,6 +575,40 @@ class ChainAligner:
         return Alignment(inner) if inner is not None else None
 
 
+def _align_tsaialign(
+    reference: object,
+    query: object,
+    *,
+    reference_name: str = "reference",
+    query_name: str = "query",
+    gap_characters: str = "",
+    range: Optional[AlignmentRange] = None,
+    reference_start: Optional[int] = None,
+    reference_limit: Optional[int] = None,
+    query_start: Optional[int] = None,
+    query_limit: Optional[int] = None,
+    costs: Optional[str] = None,
+    costs_file: Optional[Union[str, os.PathLike]] = None,
+) -> Optional[Alignment]:
+    if costs is not None and costs_file is not None:
+        raise ValueError("Provide at most one of 'costs' or 'costs_file'.")
+    if costs_file is not None:
+        costs = _read_costs_file(costs_file)
+    if range is not None:
+        reference_start = range.reference_start
+        reference_limit = range.reference_end
+        query_start = range.query_start
+        query_limit = range.query_end
+
+    inner = _tsaialign(
+        reference, query, costs,
+        reference_name=reference_name, query_name=query_name, gap_characters=gap_characters,
+        reference_start=reference_start, reference_limit=reference_limit,
+        query_start=query_start, query_limit=query_limit,
+    )
+    return Alignment(inner) if inner is not None else None
+
+
 def align(
     reference: object,
     query: object,
@@ -587,8 +622,12 @@ def align(
     calls its ``align`` method.
 
     ``method`` chooses the aligner, named as the CLI's ``--alignment-method``:
-    ``"a-star-template-switch"`` (default, :class:`Aligner`) or
-    ``"a-star-chain-ts"`` (:class:`ChainAligner`).
+    ``"a-star-template-switch"`` (default, :class:`Aligner`),
+    ``"a-star-chain-ts"`` (:class:`ChainAligner`), or ``"tsaialign"`` (experimental).
+    The tsaialign stub validates the fixed metric (``costs`` or ``costs_file``)
+    and the half-open reference/query ranges after removing ``gap_characters``.
+    The ``reference_name`` and ``query_name`` labels default to ``"reference"`` and ``"query"``.
+    It raises :class:`NotImplementedError` after both pass validation.
 
     Keyword arguments that belong to the aligner's constructor (for
     :class:`Aligner`: ``no_ts``, ``min_length_strategy``,
@@ -613,6 +652,8 @@ def align(
         result = tsalign.align("ACGTACGT", "ACGACGT")
         print(result.cigar())
     """
+    if method == "tsaialign":
+        return _align_tsaialign(reference, query, **kwargs)
     if method == _METHOD_A_STAR_TEMPLATE_SWITCH:
         aligner_class, aligner_kwarg_names = Aligner, _ALIGNER_KWARG_NAMES
     elif method == _METHOD_A_STAR_CHAIN_TS:
@@ -620,7 +661,7 @@ def align(
     else:
         raise ValueError(
             f"invalid method {method!r}, expected one of "
-            f"{_METHOD_A_STAR_TEMPLATE_SWITCH!r}, {_METHOD_A_STAR_CHAIN_TS!r}"
+            f"{_METHOD_A_STAR_TEMPLATE_SWITCH!r}, {_METHOD_A_STAR_CHAIN_TS!r}, 'tsaialign'"
         )
     aligner_kwargs = {k: v for k, v in kwargs.items() if k in aligner_kwarg_names}
     align_kwargs = {k: v for k, v in kwargs.items() if k not in aligner_kwarg_names}

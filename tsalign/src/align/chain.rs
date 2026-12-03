@@ -174,18 +174,7 @@ pub fn align_a_star_chain_ts<
     })?;
     info!("Finished aligning");
 
-    if let Some(output) = cli.output {
-        info!("Outputting alignment statistics to {output:?}");
-        use std::io::Write;
-        let mut output = std::io::BufWriter::new(
-            std::fs::File::create(&output)
-                .with_context(|| format!("Creating output file {output:?}"))?,
-        );
-        write!(output, "{}", toml::to_string(&alignment)?)?;
-    }
-
-    println!("{alignment}");
-    Ok(())
+    super::write_alignment(&alignment, cli.output)
 }
 
 impl From<InexactLowerBound> for InexactLowerBoundKind {

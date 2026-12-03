@@ -88,6 +88,7 @@ struct CommonArgs {
     /// See the README for its layout.
     /// Default: a built-in config, independent of the working directory.
     /// For `a-star-template-switch`, it equals `sample_tsa_config` of the repository;
+    /// for `tsaialign`, it is the fixed v1 metric;
     /// for `a-star-chain-ts`, it equals `test_files/config/chainalign`, since tschainalign does not support the former.
     #[clap(long, short = 'c')]
     configuration_directory: Option<PathBuf>,
@@ -358,6 +359,8 @@ struct CliPairInput {
 enum AlignmentMethod {
     AStarTemplateSwitch,
     AStarChainTS,
+    /// Experimental aligner with fixed metric v1 (stub).
+    Tsaialign,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, ValueEnum)]
@@ -464,29 +467,29 @@ const RANGE_ARGUMENTS: &[&str] = &[
 ///
 /// Arguments that keep their default value are never rejected.
 fn reject_ignored_arguments(cli: &Cli, matches: &ArgMatches) -> Result<()> {
-    let (ignored, method, other_method) = match cli.common.alignment_method {
-        AlignmentMethod::AStarTemplateSwitch => (
-            CHAIN_ONLY_ARGUMENTS,
-            "a-star-template-switch",
-            "a-star-chain-ts",
-        ),
-        AlignmentMethod::AStarChainTS => (
-            A_STAR_ONLY_ARGUMENTS,
-            "a-star-chain-ts",
-            "a-star-template-switch",
-        ),
-    };
-    for (id, flag) in ignored {
-        if is_explicit(matches, id) {
-            bail!(
-                "{flag} is only used by --alignment-method {other_method}, \
-                 but the alignment method is {method}; remove {flag}"
-            );
-        }
-    }
-
     match cli.common.alignment_method {
+        AlignmentMethod::Tsaialign => {
+            for (id, flag) in A_STAR_ONLY_ARGUMENTS.iter().chain(CHAIN_ONLY_ARGUMENTS) {
+                ensure!(
+                    !is_explicit(matches, id),
+                    "{flag} is unsupported by tsaialign"
+                );
+            }
+            for id in ["cost_limit", "arena_index"] {
+                ensure!(
+                    !is_explicit(matches, id),
+                    "--{} is unsupported by tsaialign",
+                    id.replace('_', "-")
+                );
+            }
+        }
         AlignmentMethod::AStarTemplateSwitch => {
+            reject_method_arguments(
+                matches,
+                CHAIN_ONLY_ARGUMENTS,
+                "a-star-template-switch",
+                "a-star-chain-ts",
+            )?;
             if cli.a_star.no_ts {
                 for (id, flag) in TS_ONLY_ARGUMENTS {
                     if is_explicit(matches, id) {
@@ -506,13 +509,38 @@ fn reject_ignored_arguments(cli: &Cli, matches: &ArgMatches) -> Result<()> {
                 );
             }
         }
-        AlignmentMethod::AStarChainTS => reject_inexact_anchor_arguments_for_exact_anchors(
-            matches,
-            cli.chain.max_anchor_mutations,
-            INEXACT_ANCHOR_ONLY_ARGUMENTS,
-        )?,
+        AlignmentMethod::AStarChainTS => {
+            reject_method_arguments(
+                matches,
+                A_STAR_ONLY_ARGUMENTS,
+                "a-star-chain-ts",
+                "a-star-template-switch",
+            )?;
+            reject_inexact_anchor_arguments_for_exact_anchors(
+                matches,
+                cli.chain.max_anchor_mutations,
+                INEXACT_ANCHOR_ONLY_ARGUMENTS,
+            )?;
+        }
     }
 
+    Ok(())
+}
+
+fn reject_method_arguments(
+    matches: &ArgMatches,
+    ignored: &[(&str, &str)],
+    method: &str,
+    other_method: &str,
+) -> Result<()> {
+    for (id, flag) in ignored {
+        if is_explicit(matches, id) {
+            bail!(
+                "{flag} is only used by --alignment-method {other_method}, \
+                 but the alignment method is {method}; remove {flag}"
+            );
+        }
+    }
     Ok(())
 }
 
@@ -646,6 +674,29 @@ fn execute_with_alphabet<AlphabetType: Alphabet + Debug + Clone + Eq + 'static>(
             query_record.sequence_handle.len(),
         )?
     };
+    let reference_name = format!("{} {}", reference_record.id, reference_record.comment);
+    let query_name = format!("{} {}", query_record.id, query_record.comment);
+    if cli.common.alignment_method == AlignmentMethod::Tsaialign {
+        let metric = cli
+            .common
+            .configuration_directory
+            .as_ref()
+            .map(|directory| {
+                let path = directory.join("config.tsa");
+                std::fs::read_to_string(&path).with_context(|| format!("Error reading {path:?}"))
+            })
+            .transpose()?;
+        let alignment = lib_tsaialign::align_in_range(
+            reference_name.trim_end(),
+            reference_record.sequence_handle.as_bytes(),
+            query_name.trim_end(),
+            query_record.sequence_handle.as_bytes(),
+            &range,
+            metric.as_deref(),
+        )?;
+        return write_alignment(&alignment, cli.output);
+    }
+
     range.validate(
         reference_record.sequence_handle.len(),
         query_record.sequence_handle.len(),
@@ -674,8 +725,6 @@ fn execute_with_alphabet<AlphabetType: Alphabet + Debug + Clone + Eq + 'static>(
         SequenceRole::Query,
         query_record.sequence_handle.as_bytes(),
     )?;
-    let reference_name = format!("{} {}", reference_record.id, reference_record.comment);
-    let query_name = format!("{} {}", query_record.id, query_record.comment);
 
     debug!("Choosing alignment method...");
     match aligner {
@@ -698,6 +747,24 @@ fn execute_with_alphabet<AlphabetType: Alphabet + Debug + Clone + Eq + 'static>(
             &query_name,
         ),
     }
+}
+
+fn write_alignment(
+    alignment: &lib_tsalign::alignment_result::AlignmentResult<generic_a_star::cost::U32Cost>,
+    output: Option<PathBuf>,
+) -> Result<()> {
+    if let Some(output) = output {
+        info!("Outputting alignment statistics to {output:?}");
+        use std::io::Write;
+        let mut output = std::io::BufWriter::new(
+            std::fs::File::create(&output)
+                .with_context(|| format!("Creating output file {output:?}"))?,
+        );
+        write!(output, "{}", toml::to_string(alignment)?)?;
+    }
+
+    println!("{alignment}");
+    Ok(())
 }
 
 fn parse_range(cli: &Cli, reference_length: usize, query_length: usize) -> Result<AlignmentRange> {

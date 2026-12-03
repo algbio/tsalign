@@ -807,6 +807,7 @@ version = "0.1.0"
 dependencies = [
  "compact-genome",
  "generic_a_star",
+ "lib_ts_chainalign",
  "lib_tsalign",
  "thiserror 2.0.21",
 ]
@@ -1091,6 +1092,7 @@ dependencies = [
  "compact-genome",
  "generic_a_star",
  "lib_ts_chainalign",
+ "lib_tsaialign",
  "lib_tsalign",
  "lib_tsshow",
  "log",
@@ -1775,6 +1777,7 @@ dependencies = [
  "compact-genome",
  "generic_a_star",
  "lib_ts_chainalign",
+ "lib_tsaialign",
  "lib_tsalign",
  "lib_tsshow",
  "log",
