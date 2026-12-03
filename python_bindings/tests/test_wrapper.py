@@ -245,3 +245,17 @@ def test_tsaialign_accepts_ranges(kwargs):
 def test_tsaialign_reports_invalid_ranges(kwargs, message):
     with pytest.raises(ValueError, match=message):
         tsalign.align(REFERENCE, QUERY, method="tsaialign", **kwargs)
+
+
+def test_tsaialign_names_and_gap_characters():
+    args = {"method": "tsaialign", "gap_characters": "-.",
+            "reference_name": "ref1 alpha", "query_name": "q2 beta"}
+    for kwargs in ({}, {"range": AlignmentRange(reference_end=4, query_end=2)}):
+        with pytest.raises(NotImplementedError, match='reference "ref1 alpha", query "q2 beta"'):
+            tsalign.align("A.-C.-GT", "A--.G", **args, **kwargs)
+    with pytest.raises(ValueError, match="reference length: 4, query length: 2"):
+        tsalign.align("A.-C.-GT", "A--.G", **args, query_limit=3)
+    with pytest.raises(NotImplementedError, match='reference "reference", query "query"'):
+        tsalign.align("AC", "TT", method="tsaialign")
+    with pytest.raises(ValueError, match="gap_characters must contain only ASCII characters"):
+        tsalign.align("AC", "TT", method="tsaialign", gap_characters="é")

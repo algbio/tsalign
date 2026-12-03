@@ -674,6 +674,8 @@ fn execute_with_alphabet<AlphabetType: Alphabet + Debug + Clone + Eq + 'static>(
             query_record.sequence_handle.len(),
         )?
     };
+    let reference_name = format!("{} {}", reference_record.id, reference_record.comment);
+    let query_name = format!("{} {}", query_record.id, query_record.comment);
     if cli.common.alignment_method == AlignmentMethod::Tsaialign {
         let metric = cli
             .common
@@ -685,7 +687,9 @@ fn execute_with_alphabet<AlphabetType: Alphabet + Debug + Clone + Eq + 'static>(
             })
             .transpose()?;
         let alignment = lib_tsaialign::align_in_range(
+            reference_name.trim_end(),
             reference_record.sequence_handle.as_bytes(),
+            query_name.trim_end(),
             query_record.sequence_handle.as_bytes(),
             &range,
             metric.as_deref(),
@@ -721,8 +725,6 @@ fn execute_with_alphabet<AlphabetType: Alphabet + Debug + Clone + Eq + 'static>(
         SequenceRole::Query,
         query_record.sequence_handle.as_bytes(),
     )?;
-    let reference_name = format!("{} {}", reference_record.id, reference_record.comment);
-    let query_name = format!("{} {}", query_record.id, query_record.comment);
 
     debug!("Choosing alignment method...");
     match aligner {

@@ -45,3 +45,16 @@ fn cli_checks_range_bounds_and_conflicting_forms() {
             .contains("already specifies the reference range")
     );
 }
+
+#[test]
+fn cli_passes_fasta_names_and_uses_ungapped_coordinates() {
+    let fasta = "tsalign/tests/data/tsaialign-gaps.fa";
+    let args = ["--skip-characters=-.", "--rq-ranges", "R0..4Q0..2"];
+    let result = error(fasta, &args);
+    assert!(result.contains(STUB));
+    assert!(result.contains(r#"reference "ref1 alpha", query "q2 beta""#));
+    assert!(
+        error(fasta, &["--skip-characters=-.", "--query-limit", "3"])
+            .contains("reference length: 4, query length: 2")
+    );
+}

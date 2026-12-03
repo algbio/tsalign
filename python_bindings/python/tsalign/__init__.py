@@ -577,6 +577,9 @@ def _align_tsaialign(
     reference: object,
     query: object,
     *,
+    reference_name: str = "reference",
+    query_name: str = "query",
+    gap_characters: str = "",
     range: Optional[AlignmentRange] = None,
     reference_start: Optional[int] = None,
     reference_limit: Optional[int] = None,
@@ -597,6 +600,7 @@ def _align_tsaialign(
 
     inner = _tsaialign(
         reference, query, costs,
+        reference_name=reference_name, query_name=query_name, gap_characters=gap_characters,
         reference_start=reference_start, reference_limit=reference_limit,
         query_start=query_start, query_limit=query_limit,
     )
@@ -619,7 +623,8 @@ def align(
     ``"a-star-template-switch"`` (default, :class:`Aligner`),
     ``"a-star-chain-ts"`` (:class:`ChainAligner`), or ``"tsaialign"`` (experimental).
     The tsaialign stub validates the fixed metric (``costs`` or ``costs_file``)
-    and the half-open reference/query ranges (same arguments as :meth:`Aligner.align`).
+    and the half-open reference/query ranges after removing ``gap_characters``.
+    The ``reference_name`` and ``query_name`` labels default to ``"reference"`` and ``"query"``.
     It raises :class:`NotImplementedError` after both pass validation.
 
     Keyword arguments that belong to the aligner's constructor (for

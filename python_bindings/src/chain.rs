@@ -36,9 +36,7 @@ use pyo3::{
     prelude::*,
 };
 
-use crate::{
-    TSPairwiseAlignment, gap_characters_to_ascii, parse_arena_index, py_to_str, search_error,
-};
+use crate::{TSPairwiseAlignment, gap_characters_to_ascii, parse_arena_index, search_error};
 
 type LowerBounds = Arc<ChainingLowerBounds<U32Cost>>;
 
@@ -464,14 +462,8 @@ impl TSChainAligner {
         iteration_limit: Option<i64>,
     ) -> PyResult<Option<TSPairwiseAlignment>> {
         let gap_characters = gap_characters_to_ascii(gap_characters)?;
-        let remove_gaps = |sequence: Vec<u8>| -> Vec<u8> {
-            sequence
-                .into_iter()
-                .filter(|c| !gap_characters.contains(c))
-                .collect()
-        };
-        let reference = remove_gaps(py_to_str(reference)?);
-        let query = remove_gaps(py_to_str(query)?);
+        let reference = super::ungapped_sequence(reference, &gap_characters)?;
+        let query = super::ungapped_sequence(query, &gap_characters)?;
 
         let cost_limit: Option<u64> = cost_limit
             .map(|limit| convert_integer(limit, "cost_limit", "a non-negative integer"))

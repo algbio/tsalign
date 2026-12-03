@@ -33,8 +33,13 @@ pub enum AlignError {
     Metric(#[from] MetricError),
     #[error(transparent)]
     Range(#[from] InvalidAlignmentRange),
-    #[error("tsaialign alignment is not implemented yet")]
-    NotImplemented,
+    #[error(
+        "tsaialign alignment is not implemented yet (reference {reference_name:?}, query {query_name:?})"
+    )]
+    NotImplemented {
+        reference_name: String,
+        query_name: String,
+    },
 }
 
 /// Align both complete DNA sequences, supplied as ASCII bytes.
@@ -44,22 +49,27 @@ pub fn align(
     metric: Option<&str>,
 ) -> Result<AlignmentResult<U32Cost>, AlignError> {
     let range = AlignmentRange::new_complete(reference.len(), query.len());
-    align_in_range(reference, query, &range, metric)
+    align_in_range("reference", reference, "query", query, &range, metric)
 }
 
-/// Align half-open reference and query ranges within the two complete sequences.
+/// Align half-open ranges within two complete, ungapped sequences with the given names.
 ///
 /// Metric and range validation precede alignment. The current stub returns
 /// [`AlignError::NotImplemented`] after validation.
 pub fn align_in_range(
+    reference_name: &str,
     reference: &[u8],
+    query_name: &str,
     query: &[u8],
     range: &AlignmentRange,
     metric: Option<&str>,
 ) -> Result<AlignmentResult<U32Cost>, AlignError> {
     resolve_metric(metric)?;
     range.validate(reference.len(), query.len())?;
-    Err(AlignError::NotImplemented)
+    Err(AlignError::NotImplemented {
+        reference_name: reference_name.to_owned(),
+        query_name: query_name.to_owned(),
+    })
 }
 
 /// Resolve an optional plain-text metric to the bundled v1 configuration.
@@ -100,7 +110,7 @@ mod tests {
         for metric in [None, Some(METRIC_V1)] {
             assert!(matches!(
                 align(b"AC", b"AG", metric),
-                Err(AlignError::NotImplemented)
+                Err(AlignError::NotImplemented { .. })
             ));
         }
         let changed = METRIC_V1.replace("rrr_cost = 2", "rrr_cost = 3");
@@ -117,8 +127,8 @@ mod tests {
             AlignmentRange::new(3, 2, 3, 2),
         ] {
             assert!(matches!(
-                align_in_range(b"ACG", b"TT", &range, None),
-                Err(AlignError::NotImplemented)
+                align_in_range("r", b"ACG", "q", b"TT", &range, None),
+                Err(AlignError::NotImplemented { .. })
             ));
         }
         for range in [
@@ -126,7 +136,7 @@ mod tests {
             AlignmentRange::new(0, 0, 3, 3),
         ] {
             assert!(matches!(
-                align_in_range(b"ACG", b"TT", &range, None),
+                align_in_range("r", b"ACG", "q", b"TT", &range, None),
                 Err(AlignError::Range(_))
             ));
         }
