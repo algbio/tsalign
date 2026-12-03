@@ -780,3 +780,94 @@ fn inexact_windowed_min_mutations_3_1() {
         }
     }
 }
+
+/// The max-match-run lower bounds are the same as with a search without domination,
+/// for random costs (including zero costs), maximum match runs, enforcement offsets and boundary conditions.
+#[test]
+fn max_match_run_matches_search_without_domination() {
+    use crate::{
+        alignment::coordinates::PrimaryAlignmentCoordinates,
+        chaining_lower_bounds::gap_affine::{BoundaryCondition, max_match_run_algo::Context},
+        gap_fill::{
+            max_match_run::alignment_search::reference::reference_min_nodes,
+            windowed_min_mutations::pareto_search::reference::Rng,
+        },
+    };
+    use num_traits::{Zero, bounds::UpperBounded};
+
+    let mut rng = Rng(0x0224_1b0d);
+    for case in 0..400 {
+        let costs = if case % 3 == 0 {
+            GapAffineCosts::new(U32Cost::from(2u8), U32Cost::from(3u8), U32Cost::from(1u8))
+        } else {
+            GapAffineCosts::new(
+                U32Cost::from_primitive(rng.below(5) as u32),
+                U32Cost::from_primitive(rng.below(5) as u32),
+                U32Cost::from_primitive(rng.below(5) as u32),
+            )
+        };
+        let max_n = rng.below(11) as usize;
+        let max_match_run = rng.below(5) as u32;
+        let boundary_condition = [
+            BoundaryCondition::BothNonMatchAndNoDirectChaining,
+            BoundaryCondition::StartNonMatchAndDirectChaining,
+            BoundaryCondition::EndNonMatchAndDirectChaining,
+            BoundaryCondition::NoNonMatchAndDirectChaining,
+        ][rng.below(4) as usize];
+        // A non-zero enforcement offset is only supported if the alignment may start with a match.
+        let enforcement_offset = if boundary_condition.allow_start_match() {
+            rng.below(4) as u8
+        } else {
+            0
+        };
+        let parameters = format!(
+            "case {case}: max_n = {max_n}, max_match_run = {max_match_run}, \
+             enforcement_offset = {enforcement_offset}, {boundary_condition:?}"
+        );
+
+        let lower_bounds = GapAffineLowerBounds::compute_max_match_run(
+            max_n,
+            max_match_run,
+            enforcement_offset,
+            &costs,
+            boundary_condition,
+        );
+
+        let context = Context::new(
+            &costs,
+            max_match_run,
+            enforcement_offset,
+            max_n,
+            boundary_condition.allow_start_match(),
+        );
+        let mut expected = Array2::from_elem((max_n + 1, max_n + 1), U32Cost::max_value());
+        if boundary_condition.allow_direct_chaining() {
+            expected[[0, 0]] = U32Cost::zero();
+        }
+        for node in reference_min_nodes(&context).values() {
+            let coordinates = node.identifier.coordinates;
+            if node.cost.match_run == 0
+                || (boundary_condition.allow_end_match()
+                    && coordinates != PrimaryAlignmentCoordinates::new(0, 0))
+            {
+                let lower_bound = &mut expected[[coordinates.a(), coordinates.b()]];
+                *lower_bound = (*lower_bound).min(node.cost.cost);
+            }
+        }
+
+        for gap1 in 0..=max_n {
+            for gap2 in 0..=max_n {
+                assert_eq!(
+                    lower_bounds.lower_bound(gap1, gap2),
+                    expected[[gap1, gap2]],
+                    "{parameters}: gap1 = {gap1}, gap2 = {gap2}"
+                );
+            }
+            assert_eq!(
+                lower_bounds.variable_gap2_lower_bound(gap1),
+                expected.row(gap1).iter().copied().min().unwrap(),
+                "{parameters}: gap1 = {gap1}"
+            );
+        }
+    }
+}

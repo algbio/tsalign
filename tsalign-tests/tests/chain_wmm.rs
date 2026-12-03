@@ -326,3 +326,68 @@ fn preprocess_uses_the_same_default_as_align() {
         );
     }
 }
+
+/// Without an explicit `--inexact-chaining-lower-bound`, parameters that windowed-min-mutations does not support
+/// (k > 127 or `--max-anchor-mutations` >= 4) fall back to max-match-run, in `tsalign align` and in
+/// `tsalign preprocess`. An explicit windowed-min-mutations is rejected for them, see `chain_invalid_parameters.rs`.
+#[test]
+fn default_falls_back_to_max_match_run_if_windowed_min_mutations_is_unsupported() {
+    let (log, _, cache_files) = align_with_lower_bound(4, None);
+    assert_eq!(
+        cache_file_kinds(&cache_files),
+        vec!["mmr"],
+        "{cache_files:?}"
+    );
+    let log_line = format!(
+        "Using inexact chaining lower bound {MAX_MATCH_RUN} for k = {DEFAULT_K} and max_anchor_mutations = 4"
+    );
+    assert!(
+        log.contains(&log_line),
+        "missing log line {log_line:?}\nlog:\n{log}"
+    );
+
+    // `None` means that k is inferred from the sequence lengths.
+    for (k, max_anchor_mutations) in [
+        (Some(128), 1),
+        (Some(128), 2),
+        (Some(255), 3),
+        (Some(9), 4),
+        (None, 4),
+    ] {
+        let cache_directory = scratch_path("wmm-fallback-preprocess-cache");
+        let mut args: Vec<String> = [
+            "preprocess",
+            "--alphabet",
+            "dna",
+            "-c",
+            CONFIG,
+            "-l",
+            "warn",
+        ]
+        .map(String::from)
+        .into();
+        if let Some(k) = k {
+            args.extend(["-k".to_string(), k.to_string()]);
+        }
+        args.extend([
+            "--max-anchor-mutations".to_string(),
+            max_anchor_mutations.to_string(),
+            "--cache-directory".to_string(),
+            cache_directory.display().to_string(),
+            "16".to_string(),
+        ]);
+        let (status, stderr) = run_tsalign_raw(&args);
+        assert!(
+            status.success(),
+            "k = {k:?}, m = {max_anchor_mutations}\nstderr:\n{stderr}"
+        );
+        let cache_files = cache_file_names(&cache_directory);
+        assert!(
+            !cache_files.is_empty()
+                && cache_file_kinds(&cache_files)
+                    .iter()
+                    .all(|kind| *kind == "mmr"),
+            "k = {k:?}, m = {max_anchor_mutations}: {cache_files:?}"
+        );
+    }
+}

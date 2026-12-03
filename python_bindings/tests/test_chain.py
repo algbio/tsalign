@@ -310,6 +310,8 @@ def cache_file_lower_bounds(cache_directory):
         (1, None, "mmr"),
         (2, None, "wmm"),
         (3, None, "wmm"),
+        # windowed-min-mutations does not support max_anchor_mutations >= 4, so the default falls back.
+        (4, None, "mmr"),
         # An explicit choice wins.
         (1, "windowed-min-mutations", "wmm"),
         (2, "max-match-run", "mmr"),
@@ -331,6 +333,50 @@ def test_default_inexact_chaining_lower_bound(
     result = aligner.align(TS_REFERENCE, TS_QUERY)
     assert result is not None
     assert cache_file_lower_bounds(tmp_path) == {expected}
+
+
+def test_default_inexact_chaining_lower_bound_falls_back_for_large_k(tmp_path):
+    # windowed-min-mutations does not support k > 127, so the default falls back to max-match-run.
+    aligner = ChainAligner(
+        costs_file=CHAIN_CONFIG, k=128, max_anchor_mutations=2, cache_directory=tmp_path
+    )
+    aligner.preprocess(16)
+    assert cache_file_lower_bounds(tmp_path) == {"mmr"}
+
+
+# An explicit windowed-min-mutations with parameters that it does not support (it needs k <= 127 and
+# max_anchor_mutations <= 3) raises ValueError instead of a Rust panic, like the CLI.
+@pytest.mark.parametrize(
+    "k, max_anchor_mutations", [(128, 1), (128, 2), (9, 4), (None, 4)]
+)
+def test_explicit_windowed_min_mutations_with_unsupported_parameters(
+    tmp_path, k, max_anchor_mutations
+):
+    kwargs = {} if k is None else {"k": k}
+    match = "not supported by the windowed-min-mutations lower bound"
+    if k is not None:
+        # A given k is checked by the constructor.
+        with pytest.raises(ValueError, match=match):
+            ChainAligner(
+                costs_file=CHAIN_CONFIG,
+                max_anchor_mutations=max_anchor_mutations,
+                inexact_chaining_lower_bound="windowed-min-mutations",
+                cache_directory=tmp_path,
+                **kwargs,
+            )
+    else:
+        # An inferred k is checked by align() and preprocess().
+        aligner = ChainAligner(
+            costs_file=CHAIN_CONFIG,
+            max_anchor_mutations=max_anchor_mutations,
+            inexact_chaining_lower_bound="windowed-min-mutations",
+            cache_directory=tmp_path,
+        )
+        with pytest.raises(ValueError, match=match):
+            aligner.align(TS_REFERENCE, TS_QUERY)
+        with pytest.raises(ValueError, match=match):
+            aligner.preprocess(16)
+    assert not list(tmp_path.glob("*.tsc"))
 
 
 def test_cli_uses_python_cache_with_default_lower_bound(tsalign_cli, tmp_path):

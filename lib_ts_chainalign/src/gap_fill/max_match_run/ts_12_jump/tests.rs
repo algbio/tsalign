@@ -956,3 +956,146 @@ fn additional_targets_agree_with_align() {
         }
     }
 }
+
+/// The aligner finds the same costs as a search without domination, and returns valid optimal alignments,
+/// for random sequences, random costs (including zero costs), random maximum match runs and enforcement offsets.
+#[test]
+fn costs_match_search_without_domination() {
+    use std::collections::HashMap;
+
+    use generic_a_star::cost::AStarCost;
+    use multicriteria_dijkstra::MulticriteriaDijkstraContext;
+
+    use crate::{
+        alignment::coordinates::{AlignmentCoordinates, AnySecondaryAlignmentCoordinates},
+        gap_fill::{
+            max_match_run::alignment_search::reference::{
+                State, check_alignment, min_costs_matching, multiset, reference_min_nodes,
+            },
+            windowed_min_mutations::pareto_search::reference::{
+                Rng, random_alignment_costs, random_sequences, random_ts_kind,
+            },
+        },
+    };
+
+    use super::algo::{Context, Identifier, Node};
+
+    let mut rng = Rng(0x0224_0012);
+    for case in 0..800 {
+        let sequences = random_sequences(&mut rng, case, 12);
+        let costs = random_alignment_costs(&mut rng, case);
+        let ts_kind = random_ts_kind(&mut rng);
+        let max_match_run = rng.below(5) as u32;
+        let enforcement_offset = if rng.below(2) == 0 {
+            0
+        } else {
+            1 + rng.below(4) as u8
+        };
+        let full_end = sequences.primary_end();
+        // Start in the first half and end in the second half, so that most searches are not trivial.
+        let start = if rng.below(4) == 0 {
+            sequences.primary_start()
+        } else {
+            PrimaryAlignmentCoordinates::new(
+                rng.below(full_end.a() as u64 / 2 + 1) as usize,
+                rng.below(full_end.b() as u64 / 2 + 1) as usize,
+            )
+        };
+        let (ancestor_len, descendant_len, start_descendant) = match ts_kind {
+            TsKind::TS11 => (full_end.a(), full_end.a(), start.a()),
+            TsKind::TS12 => (full_end.a(), full_end.b(), start.b()),
+            TsKind::TS21 => (full_end.b(), full_end.a(), start.a()),
+            _ => (full_end.b(), full_end.b(), start.b()),
+        };
+        let end = SpecificSecondaryAlignmentCoordinates::new(
+            rng.below(ancestor_len as u64 + 1) as usize,
+            descendant_len - rng.below((descendant_len - start_descendant) as u64 / 2 + 1) as usize,
+            ts_kind,
+        );
+        let mut aligner = Ts12JumpAligner::new(
+            &sequences,
+            &costs,
+            &rc_fn,
+            max_match_run,
+            enforcement_offset,
+        );
+        if rng.below(4) == 0 {
+            aligner = aligner.without_enforced_non_match_next_to_anchors();
+        }
+        let descendant_start = Ts12JumpAligner::<U32Cost>::descendant_start(start, ts_kind);
+        let context = Context::new(
+            &costs,
+            &sequences,
+            &rc_fn,
+            start,
+            end,
+            aligner.enforce_non_match(start, descendant_start, end.descendant()),
+            max_match_run,
+            enforcement_offset,
+            aligner.enforce_non_match_next_to_anchors(),
+        );
+        let reference = reference_min_nodes(&context);
+
+        let enforce_non_match_next_to_anchors = aligner.enforce_non_match_next_to_anchors();
+        let is_alignment_start = aligner.is_alignment_start(start);
+
+        // The additional targets that the aligner should report, computed from the minimum costs of the search without
+        // domination by applying the filters of `Ts12JumpAligner::fill_additional_targets`.
+        let expected_additional_targets =
+            |reference: &HashMap<State<Identifier>, Node<U32Cost>>, cost_limit: U32Cost| {
+                let min_costs = min_costs_matching(reference.values(), |node: &Node<U32Cost>| {
+                    !enforce_non_match_next_to_anchors || node.cost.match_run == 0
+                });
+                multiset(min_costs.iter().filter_map(|(identifier, &cost)| {
+                    let AlignmentCoordinates::Secondary(coordinates) =
+                        identifier.coordinates(ts_kind)
+                    else {
+                        return None;
+                    };
+                    (cost <= cost_limit
+                        && (identifier.has_non_match()
+                            || !Ts12JumpAligner::<U32Cost>::requires_non_match(
+                                enforcement_offset,
+                                is_alignment_start,
+                                descendant_start,
+                                coordinates.descendant(),
+                            )))
+                    .then_some((AnySecondaryAlignmentCoordinates::from(coordinates), cost))
+                }))
+            };
+
+        // Align from start to end.
+        let expected_cost = reference
+            .values()
+            .filter(|node| context.is_target(node))
+            .map(|node| node.cost.cost)
+            .min();
+        let expected_targets = expected_cost
+            .map(|expected_cost| expected_additional_targets(&reference, expected_cost));
+        let mut additional_targets = Vec::new();
+        let (cost, alignment) = aligner.align(start, end, &mut additional_targets);
+        if let Some(expected_cost) = expected_cost {
+            assert_eq!(cost, expected_cost, "case {case}");
+            check_alignment(&context, &alignment.alignment, expected_cost);
+            assert_eq!(
+                multiset(additional_targets),
+                expected_targets.unwrap(),
+                "case {case}"
+            );
+        } else {
+            assert_eq!(cost, U32Cost::max_value(), "case {case}");
+            assert!(alignment.alignment.is_empty());
+        }
+
+        // Align from start until a cost limit, reusing the aligner.
+        let cost_limit = U32Cost::from_primitive(rng.below(12) as u32);
+        let expected_targets = expected_additional_targets(&reference, cost_limit);
+        let mut additional_targets = Vec::new();
+        aligner.align_until_cost_limit(start, end, cost_limit, &mut additional_targets);
+        assert_eq!(
+            multiset(additional_targets),
+            expected_targets,
+            "case {case}"
+        );
+    }
+}

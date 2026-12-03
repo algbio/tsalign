@@ -889,3 +889,180 @@ fn enforce_non_match_next_to_anchors() {
         }
     }
 }
+
+/// The additional targets that [`GapAffineAligner`] should report, computed from the minimum costs of a search
+/// without domination by applying the filters of [`GapAffineAligner::fill_additional_targets`].
+fn expected_additional_targets(
+    aligner: &GapAffineAligner<'_, '_, '_, U32Cost>,
+    context: &super::algo::Context<'_, '_, '_, U32Cost>,
+    reference: &std::collections::HashMap<
+        crate::gap_fill::max_match_run::alignment_search::reference::State<super::algo::Identifier>,
+        super::algo::Node<U32Cost>,
+    >,
+    start: AlignmentCoordinates,
+    cost_limit: U32Cost,
+) -> std::collections::HashMap<(PrimaryAlignmentCoordinates, U32Cost), usize> {
+    use crate::gap_fill::max_match_run::alignment_search::reference::{
+        min_costs_matching, multiset,
+    };
+
+    let min_costs = min_costs_matching(reference.values(), |node| {
+        context.fulfils_end_condition(node)
+    });
+    multiset(min_costs.iter().filter_map(|(identifier, &cost)| {
+        let coordinates = identifier.coordinates;
+        if cost > cost_limit
+            || (start == coordinates && !aligner.allow_direct_chaining(start, coordinates))
+            || (start != coordinates
+                && !identifier.has_non_match
+                && !aligner.allow_all_matches(start, coordinates))
+        {
+            return None;
+        }
+        let pair_identifier = super::algo::Identifier {
+            has_non_match: !identifier.has_non_match,
+            ..*identifier
+        };
+        if min_costs.get(&pair_identifier).is_some_and(|&pair_cost| {
+            pair_cost < cost || (pair_cost == cost && !identifier.has_non_match)
+        }) {
+            return None;
+        }
+        Some((coordinates.into_primary().unwrap(), cost))
+    }))
+}
+
+/// The aligner finds the same costs as a search without domination, and returns valid optimal alignments,
+/// for random sequences, random costs (including zero costs), random maximum match runs and enforcement offsets.
+#[test]
+fn costs_match_search_without_domination() {
+    use crate::gap_fill::max_match_run::alignment_search::{
+        AlignmentContext,
+        reference::{check_alignment, multiset, reference_min_nodes},
+    };
+    use crate::gap_fill::windowed_min_mutations::pareto_search::reference::{
+        Rng, random_sequences,
+    };
+    use generic_a_star::cost::AStarCost;
+    use multicriteria_dijkstra::MulticriteriaDijkstraContext;
+
+    use super::algo::Context;
+
+    let mut rng = Rng(0x0224_3a3f);
+    for case in 0..1500 {
+        let sequences = random_sequences(&mut rng, case, 12);
+        let costs = if case % 3 == 0 {
+            GapAffineCosts::new(U32Cost::from(2u8), U32Cost::from(3u8), U32Cost::from(1u8))
+        } else {
+            GapAffineCosts::new(
+                U32Cost::from_primitive(rng.below(5) as u32),
+                U32Cost::from_primitive(rng.below(5) as u32),
+                U32Cost::from_primitive(rng.below(5) as u32),
+            )
+        };
+        let max_match_run = rng.below(5) as u32;
+        let enforcement_offset = if rng.below(2) == 0 {
+            0
+        } else {
+            1 + rng.below(4) as u8
+        };
+        let full_end = sequences.primary_end();
+        let start = PrimaryAlignmentCoordinates::new(
+            rng.below(full_end.a() as u64 + 1) as usize,
+            rng.below(full_end.b() as u64 + 1) as usize,
+        );
+        let end = PrimaryAlignmentCoordinates::new(
+            start.a() + rng.below((full_end.a() - start.a()) as u64 + 1) as usize,
+            start.b() + rng.below((full_end.b() - start.b()) as u64 + 1) as usize,
+        );
+        let (start, end) = (
+            AlignmentCoordinates::from(start),
+            AlignmentCoordinates::from(end),
+        );
+        let mut aligner = GapAffineAligner::new(
+            &sequences,
+            &costs,
+            &rc_fn,
+            max_match_run,
+            enforcement_offset,
+        );
+        if rng.below(4) == 0 {
+            aligner = aligner.without_enforced_non_match_next_to_anchors();
+        }
+
+        // Align from start to end.
+        let context = Context::new(
+            &costs,
+            &sequences,
+            &rc_fn,
+            start,
+            end,
+            aligner.allow_direct_chaining(start, end),
+            aligner.allow_all_matches(start, end),
+            max_match_run,
+            enforcement_offset,
+            aligner.enforce_non_match_next_to_anchors(),
+        );
+        let reference = reference_min_nodes(&context);
+        let expected_cost = reference
+            .values()
+            .filter(|node| context.is_target(node))
+            .map(|node| node.cost.cost)
+            .min();
+        let context_ref = &context;
+        assert_eq!(
+            expected_cost,
+            context
+                .target_identifiers()
+                .flat_map(|identifier| reference
+                    .values()
+                    .filter(move |node| node.identifier == identifier
+                        && context_ref.fulfils_end_condition(node)))
+                .map(|node| node.cost.cost)
+                .min()
+        );
+        let mut additional_targets = Vec::new();
+        let (cost, alignment) =
+            aligner.align(start, end, &mut additional_targets, &mut PanicOnExtend);
+        if let Some(expected_cost) = expected_cost {
+            assert_eq!(cost, expected_cost, "case {case}");
+            check_alignment(&context, &alignment.alignment, expected_cost);
+            assert_eq!(
+                multiset(additional_targets),
+                expected_additional_targets(&aligner, &context, &reference, start, expected_cost),
+                "case {case}"
+            );
+        } else {
+            assert_eq!(cost, U32Cost::max_value(), "case {case}");
+            assert!(alignment.alignment.is_empty());
+        }
+
+        // Align from start until a cost limit, reusing the aligner.
+        let context = Context::new(
+            &costs,
+            &sequences,
+            &rc_fn,
+            start,
+            full_end.into(),
+            true,
+            true,
+            max_match_run,
+            enforcement_offset,
+            aligner.enforce_non_match_next_to_anchors(),
+        );
+        let reference = reference_min_nodes(&context);
+        let cost_limit = U32Cost::from_primitive(rng.below(12) as u32);
+        let mut additional_targets = Vec::new();
+        aligner.align_until_cost_limit(
+            start,
+            cost_limit,
+            &mut additional_targets,
+            &mut PanicOnExtend,
+        );
+        assert_eq!(
+            multiset(additional_targets),
+            expected_additional_targets(&aligner, &context, &reference, start, cost_limit),
+            "case {case}"
+        );
+    }
+}

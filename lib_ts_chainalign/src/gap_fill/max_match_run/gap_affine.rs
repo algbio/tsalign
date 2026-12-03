@@ -11,8 +11,8 @@ use crate::{
     costs::GapAffineCosts,
     gap_fill::max_match_run::{
         alignment_search::{
-            Datastructures, Dijkstra, iter_min_cost_nodes_matching, new_dijkstra,
-            search_best_target, search_until_cost_limit,
+            Datastructures, Dijkstra, iter_min_cost_nodes_matching, min_cost_node_at_matching,
+            new_dijkstra, search_best_target, search_until_cost_limit,
         },
         gap_affine::algo::{Context, Identifier, Node},
     },
@@ -214,14 +214,13 @@ impl<'sequences, 'cost_table, 'rc_fn, Cost: AStarCost>
                 has_non_match: !identifier.has_non_match,
                 ..*identifier
             };
-            if prune_list
-                .min_first_node_at_matching(&pair_identifier, |node| {
-                    context.fulfils_end_condition(node)
-                })
-                .is_some_and(|pair| {
-                    pair.cost.cost < cost || (pair.cost.cost == cost && !identifier.has_non_match)
-                })
-            {
+            if min_cost_node_at_matching(prune_list, &pair_identifier, |node| {
+                context.fulfils_end_condition(node)
+            })
+            .is_some_and(|pair| {
+                pair.node.cost.cost < cost
+                    || (pair.node.cost.cost == cost && !identifier.has_non_match)
+            }) {
                 continue;
             }
 

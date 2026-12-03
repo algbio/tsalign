@@ -13,10 +13,9 @@ use crate::{
     costs::AlignmentCosts,
     gap_fill::max_match_run::{
         alignment_search::{
-            Datastructures, iter_min_cost_nodes_matching, new_dijkstra, search_best_target,
-            search_until_cost_limit,
+            Datastructures, PruneList, iter_min_cost_nodes_matching, new_dijkstra,
+            search_best_target, search_until_cost_limit,
         },
-        multicriteria_dijkstra::PruneList,
         ts_12_jump::algo::{Context, Node},
     },
 };

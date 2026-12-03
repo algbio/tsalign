@@ -74,6 +74,48 @@ fn preprocess_rejects_invalid_config() {
     );
 }
 
+/// An explicit choice of the windowed-min-mutations lower bound with parameters that it does not support
+/// is an error, not a panic, and the default falls back to max-match-run for these parameters.
+#[test]
+fn preprocess_rejects_unsupported_explicit_windowed_min_mutations() {
+    for (anchor_k, max_anchor_mutations) in [(128, 1), (128, 2), (255, 3), (9, 4), (30, 5)] {
+        let parameters = format!("k = {anchor_k}, max_anchor_mutations = {max_anchor_mutations}");
+        let explicit = ChainingLowerBoundConfig::new(
+            anchor_k,
+            max_anchor_mutations,
+            Some(InexactLowerBoundKind::WindowedMinMutations),
+        );
+        let error = crate::preprocess(4, explicit.clone(), costs()).err();
+        assert_eq!(
+            error,
+            Some(
+                InvalidChainingLowerBoundConfig::WindowedMinMutationsCapacityExceeded {
+                    anchor_k,
+                    max_anchor_mutations
+                }
+            ),
+            "{parameters}"
+        );
+        assert!(
+            ChainingLowerBounds::try_new(4, explicit, costs()).is_err(),
+            "{parameters}"
+        );
+
+        let default = ChainingLowerBoundConfig::new(anchor_k, max_anchor_mutations, None);
+        assert_eq!(
+            default.inexact_lower_bound,
+            InexactLowerBoundKind::MaxMatchRun,
+            "{parameters}"
+        );
+        let lower_bounds = crate::preprocess(4, default, costs()).unwrap();
+        assert_eq!(
+            lower_bounds.config().inexact_lower_bound,
+            InexactLowerBoundKind::MaxMatchRun,
+            "{parameters}"
+        );
+    }
+}
+
 #[test]
 fn accepts_valid_input() {
     let lower_bounds = lower_bounds(16);

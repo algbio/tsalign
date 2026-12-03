@@ -4,6 +4,10 @@
 //! Target nodes are not reported to the prune list, since target pruning would also prune nodes with
 //! the same alignment cost as a target, but a larger match run.
 //! Instead, nodes whose alignment cost exceeds the best target cost (or the cost limit) are not inserted.
+//!
+//! The prune list is a [`ParetoPruneList`] with the domination of [`NodeCost`],
+//! which does not depend on the gap costs, since the gap type is part of the identifiers of the nodes.
+//! Open nodes are ordered lexicographically by alignment cost and match run.
 
 use std::{fmt::Display, hash::Hash};
 
@@ -11,6 +15,7 @@ use generic_a_star::cost::AStarCost;
 use multicriteria_dijkstra::{
     MulticriteriaDijkstra, MulticriteriaDijkstraContext, MulticriteriaDijkstraDatastructures,
     node::{MulticriteriaDijkstraCost, MulticriteriaDijkstraNode},
+    pareto_prune_list::{ParetoCost, ParetoPruneList},
     prune_list::{
         MulticriteriaDijkstraPruneList, NodeWithOptionalPredecessor,
         NodeWithOptionalPredecessorAndIsTarget,
@@ -18,10 +23,10 @@ use multicriteria_dijkstra::{
 };
 use num_traits::bounds::UpperBounded;
 
-use crate::{
-    alignment::{Alignment, AlignmentType},
-    gap_fill::max_match_run::multicriteria_dijkstra::{PruneList, TwoCriteriaCost},
-};
+use crate::alignment::{Alignment, AlignmentType};
+
+#[cfg(test)]
+pub mod reference;
 
 /// The cost of a node, consisting of the alignment cost and the length of the current run of matches.
 ///
@@ -57,6 +62,11 @@ pub trait AlignmentContext: MulticriteriaDijkstraContext<Node: AlignmentNode> {
     ) -> impl Iterator<Item = <Self::Node as MulticriteriaDijkstraNode>::Identifier>;
 }
 
+/// The prune list of the max-match-run searches.
+///
+/// The Pareto front of an identifier contains pairwise non-dominated nodes,
+/// so their alignment costs are pairwise different (and so are their match runs).
+pub type PruneList<Node> = ParetoPruneList<Node>;
 pub type Datastructures<Node> = MulticriteriaDijkstraDatastructures<PruneList<Node>>;
 pub type Dijkstra<Context> =
     MulticriteriaDijkstra<PruneList<<Context as MulticriteriaDijkstraContext>::Node>, Context>;
@@ -116,19 +126,17 @@ pub fn search_best_target<Context: AlignmentContext>(
     let Some(best_target) = context
         .target_identifiers()
         .filter_map(|identifier| {
-            prune_list.min_first_node_at_matching(&identifier, |node| context.is_target(node))
+            min_cost_node_at_matching(prune_list, &identifier, |node| context.is_target(node))
         })
-        .min_by_key(|node| node.alignment_cost())
+        .min_by_key(|node| node.node.alignment_cost())
     else {
         return (AlignmentCostOf::<Context>::max_value(), Vec::new().into());
     };
+    let best_target_cost = best_target.node.alignment_cost();
 
     // Backtrack the alignment.
     let mut alignment = Vec::new();
-    let mut current = prune_list
-        .iter_nodes_with_predecessor_at_identifier(best_target.identifier())
-        .find(|node| std::ptr::eq(node.node, best_target))
-        .unwrap();
+    let mut current = best_target;
     loop {
         let NodeWithOptionalPredecessor {
             node,
@@ -142,7 +150,23 @@ pub fn search_best_target<Context: AlignmentContext>(
     }
     alignment.reverse();
 
-    (best_target.alignment_cost(), alignment.into())
+    (best_target_cost, alignment.into())
+}
+
+/// Returns the node with minimum alignment cost among the nodes at the given identifier that match the filter,
+/// together with the index of its predecessor.
+///
+/// Nodes that are pruned are skipped.
+/// The alignment costs of the nodes at an identifier are pairwise different, so the node is unique.
+pub fn min_cost_node_at_matching<'prune_list, Node: AlignmentNode>(
+    prune_list: &'prune_list PruneList<Node>,
+    identifier: &Node::Identifier,
+    filter: impl Fn(&Node) -> bool,
+) -> Option<NodeWithOptionalPredecessor<&'prune_list Node, usize>> {
+    prune_list
+        .iter_nodes_with_predecessor_at_identifier(identifier)
+        .filter(|node| filter(node.node))
+        .min_by_key(|node| node.node.alignment_cost())
 }
 
 /// Iterate over the node with minimum alignment cost among the nodes that match the filter of each identifier,
@@ -154,8 +178,12 @@ pub fn iter_min_cost_nodes_matching<Node: AlignmentNode>(
 ) -> impl Iterator<Item = &Node> {
     prune_list
         .iter_fronts()
-        // The front is ordered by alignment cost, so the first matching node has minimum cost.
-        .filter_map(move |(_, mut front)| front.find(|node| filter(node)))
+        // The alignment costs of the nodes of a front are pairwise different, so the minimum is unique.
+        .filter_map(move |(_, front)| {
+            front
+                .filter(|node| filter(node))
+                .min_by_key(|node| node.alignment_cost())
+        })
         .filter(move |node| node.alignment_cost() <= cost_limit)
 }
 
@@ -165,16 +193,17 @@ impl<Cost: Ord> MulticriteriaDijkstraCost for NodeCost<Cost> {
     }
 }
 
-impl<Cost: Ord + Copy> TwoCriteriaCost for NodeCost<Cost> {
-    type First = Cost;
-    type Second = u32;
+/// The key orders lexicographically by alignment cost and match run.
+///
+/// This is a linear extension of the domination.
+/// It is monotone if all alignment operations except matches have a positive cost,
+/// since a match keeps the alignment cost and increases the match run.
+/// With zero costs, the search may expand nodes that get pruned later, but stays correct, see [`ParetoCost`].
+impl<Cost: Ord + Copy> ParetoCost for NodeCost<Cost> {
+    type Key = (Cost, u32);
 
-    fn first(&self) -> Self::First {
-        self.cost
-    }
-
-    fn second(&self) -> Self::Second {
-        self.match_run
+    fn key(&self) -> Self::Key {
+        (self.cost, self.match_run)
     }
 }
 

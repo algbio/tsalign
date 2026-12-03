@@ -27,23 +27,43 @@ pub enum InexactLowerBoundKind {
 }
 
 /// A reason why a [`ChainingLowerBoundConfig`] is not supported.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum InvalidChainingLowerBoundConfig {
     /// `max_anchor_mutations` is at least `anchor_k`.
     /// This also covers `anchor_k = 0`.
+    #[error(
+        "max_anchor_mutations = {max_anchor_mutations} must be less than k = {anchor_k}; \
+         use a larger k or fewer anchor mutations"
+    )]
     TooManyAnchorMutations {
         anchor_k: u32,
         max_anchor_mutations: u8,
     },
     /// `anchor_k` is too large for the k-mer stores of exact anchors.
+    #[error(
+        "k = {anchor_k} is too large for exact anchors (max_anchor_mutations = 0); \
+         the supported range is 1 <= k <= {max}",
+        max = ChainingLowerBoundConfig::MAX_EXACT_ANCHOR_K
+    )]
     ExactAnchorKTooLarge { anchor_k: u32 },
     /// `anchor_k` is too large for inexact anchors.
+    #[error(
+        "k = {anchor_k} is too large for inexact anchors (max_anchor_mutations = {max_anchor_mutations}); \
+         the supported range is max_anchor_mutations < k <= {max}",
+        max = ChainingLowerBoundConfig::MAX_INEXACT_ANCHOR_K
+    )]
     InexactAnchorKTooLarge {
         anchor_k: u32,
         max_anchor_mutations: u8,
     },
     /// The alignment history profiles of [`InexactLowerBoundKind::WindowedMinMutations`] cannot store anchors of this size
     /// (they need `anchor_k <= 127` and `max_anchor_mutations <= 3`).
+    #[error(
+        "k = {anchor_k} with max_anchor_mutations = {max_anchor_mutations} is not supported by the \
+         windowed-min-mutations lower bound, which needs k <= {MAX_PROFILE_ANCHOR_K} and \
+         max_anchor_mutations <= {MAX_PROFILE_INDEX}; use a smaller k, fewer anchor mutations \
+         or the max-match-run lower bound"
+    )]
     WindowedMinMutationsCapacityExceeded {
         anchor_k: u32,
         max_anchor_mutations: u8,
@@ -174,48 +194,6 @@ impl ChainingLowerBoundConfig {
         Ok(())
     }
 }
-
-impl Display for InvalidChainingLowerBoundConfig {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::TooManyAnchorMutations {
-                anchor_k,
-                max_anchor_mutations,
-            } => write!(
-                f,
-                "max_anchor_mutations = {max_anchor_mutations} must be less than k = {anchor_k}; \
-                 use a larger k or fewer anchor mutations"
-            ),
-            Self::ExactAnchorKTooLarge { anchor_k } => write!(
-                f,
-                "k = {anchor_k} is too large for exact anchors (max_anchor_mutations = 0); \
-                 the supported range is 1 <= k <= {}",
-                ChainingLowerBoundConfig::MAX_EXACT_ANCHOR_K
-            ),
-            Self::InexactAnchorKTooLarge {
-                anchor_k,
-                max_anchor_mutations,
-            } => write!(
-                f,
-                "k = {anchor_k} is too large for inexact anchors (max_anchor_mutations = {max_anchor_mutations}); \
-                 the supported range is max_anchor_mutations < k <= {}",
-                ChainingLowerBoundConfig::MAX_INEXACT_ANCHOR_K
-            ),
-            Self::WindowedMinMutationsCapacityExceeded {
-                anchor_k,
-                max_anchor_mutations,
-            } => write!(
-                f,
-                "k = {anchor_k} with max_anchor_mutations = {max_anchor_mutations} is not supported by the \
-                 windowed-min-mutations lower bound, which needs k <= {MAX_PROFILE_ANCHOR_K} and \
-                 max_anchor_mutations <= {MAX_PROFILE_INDEX}; use a smaller k, fewer anchor mutations \
-                 or the max-match-run lower bound"
-            ),
-        }
-    }
-}
-
-impl std::error::Error for InvalidChainingLowerBoundConfig {}
 
 #[cfg(test)]
 mod tests {
@@ -402,6 +380,47 @@ mod tests {
         let config = ChainingLowerBoundConfig::new(9, 4, Some(WindowedMinMutations));
         assert_eq!(config.inexact_lower_bound, WindowedMinMutations);
         assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn error_messages() {
+        use InvalidChainingLowerBoundConfig::*;
+
+        for (error, message) in [
+            (
+                TooManyAnchorMutations {
+                    anchor_k: 3,
+                    max_anchor_mutations: 3,
+                },
+                "max_anchor_mutations = 3 must be less than k = 3; use a larger k or fewer anchor mutations",
+            ),
+            (
+                ExactAnchorKTooLarge { anchor_k: 65 },
+                "k = 65 is too large for exact anchors (max_anchor_mutations = 0); \
+                 the supported range is 1 <= k <= 64",
+            ),
+            (
+                InexactAnchorKTooLarge {
+                    anchor_k: 256,
+                    max_anchor_mutations: 1,
+                },
+                "k = 256 is too large for inexact anchors (max_anchor_mutations = 1); \
+                 the supported range is max_anchor_mutations < k <= 255",
+            ),
+            (
+                WindowedMinMutationsCapacityExceeded {
+                    anchor_k: 128,
+                    max_anchor_mutations: 1,
+                },
+                "k = 128 with max_anchor_mutations = 1 is not supported by the windowed-min-mutations lower bound, \
+                 which needs k <= 127 and max_anchor_mutations <= 3; \
+                 use a smaller k, fewer anchor mutations or the max-match-run lower bound",
+            ),
+        ] {
+            assert_eq!(error.to_string(), message);
+            // The error is a `std::error::Error`, so it can be wrapped into other errors.
+            let _: &dyn std::error::Error = &error;
+        }
     }
 
     #[test]
