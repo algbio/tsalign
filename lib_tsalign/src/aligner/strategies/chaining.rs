@@ -22,6 +22,7 @@ use crate::{
 };
 
 use super::{AlignmentStrategy, AlignmentStrategySelector, primary_match::PrimaryMatchStrategy};
+use crate::aligner::coordinates::index;
 
 pub trait ChainingStrategy<Cost>: AlignmentStrategy {
     type Memory;
@@ -228,7 +229,7 @@ impl<Cost: AStarCost> ChainingStrategy<Cost> for LowerBoundChainingStrategy<Cost
         {
             let mut chain_lower_bound = chaining_memory
                 .chain
-                .chain_lower_bound(reference_index, query_index);
+                .chain_lower_bound(index(reference_index), index(query_index));
             if gap_type != GapType::None {
                 chain_lower_bound =
                     chain_lower_bound.saturating_sub(&chaining_memory.max_gap_open_cost);

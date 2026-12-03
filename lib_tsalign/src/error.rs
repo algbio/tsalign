@@ -95,6 +95,18 @@ pub enum AlignerError {
         error: compact_genome::interface::alphabet::AlphabetError,
     },
 
+    /// A sequence is longer than the classic aligner supports
+    /// ([`MAX_SEQUENCE_LENGTH`](crate::aligner::coordinates::MAX_SEQUENCE_LENGTH) characters, after removing gap characters).
+    #[error(
+        "{} is too long for the classic aligner: it has {length} characters, but at most {max_length} are supported",
+        .sequence.capitalised()
+    )]
+    SequenceTooLong {
+        sequence: SequenceRole,
+        length: usize,
+        max_length: usize,
+    },
+
     /// The alignment range does not fit the sequences.
     #[error("Invalid alignment range: {0}")]
     InvalidRange(#[from] crate::alignment_geometry::InvalidAlignmentRange),

@@ -220,6 +220,9 @@ impl TSAligner {
             )
             .map_err(|error| match error {
                 AlignerError::Search(error) => search_error(&error, self.arena_index),
+                error @ AlignerError::SequenceTooLong { .. } => PyValueError::new_err(format!(
+                    "{error}; use tsalign.ChainAligner for longer sequences"
+                )),
                 error => PyValueError::new_err(error.to_string()),
             })?;
 

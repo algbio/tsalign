@@ -16,6 +16,8 @@ use crate::alignment_geometry::AlignmentCoordinates;
 use crate::alignment_geometry::AlignmentRange;
 use crate::config::TemplateSwitchConfig;
 
+use super::coordinates::{coordinate, index, offset};
+use super::edge_type::EdgeType;
 use super::identifier::{GapType, TemplateSwitchAncestor, TemplateSwitchDescendant};
 use super::strategies::chaining::ChainingStrategy;
 use super::strategies::primary_match::PrimaryMatchStrategy;
@@ -128,7 +130,7 @@ impl<
             node_data: NodeData {
                 identifier: Identifier::Root,
                 predecessor: None,
-                predecessor_edge_type: AlignmentType::Root,
+                predecessor_edge_type: EdgeType::Root,
                 cost: Strategies::Cost::zero(),
                 a_star_lower_bound: Strategies::Cost::zero(),
             },
@@ -153,8 +155,8 @@ impl<
                 opened_nodes_output.extend([
                     node.generate_successor(
                         Identifier::new_primary(
-                            self.range.reference_offset(),
-                             self.range.query_offset(),
+                            coordinate(self.range.reference_offset()),
+                            coordinate(self.range.query_offset()),
                              GapType::None,
                              <<Strategies as AlignmentStrategySelector>::PrimaryMatch as PrimaryMatchStrategy<<Strategies as AlignmentStrategySelector>::Cost>>::generate_successor_identifier_primary_extra_data(node.node_data.identifier, alignment_type, self),
                         ),
@@ -192,15 +194,19 @@ impl<
                 reference_index,
                 query_index,
             } => {
+                let alignment_type = AlignmentType::AlternativeStart {
+                    reference_index: index(reference_index),
+                    query_index: index(query_index),
+                };
                 let primary_node = node.generate_successor(
                     Identifier::new_primary(
                         reference_index,
                         query_index,
                         GapType::None,
-                        <<Strategies as AlignmentStrategySelector>::PrimaryMatch as PrimaryMatchStrategy<<Strategies as AlignmentStrategySelector>::Cost>>::generate_successor_identifier_primary_extra_data(node.node_data.identifier, AlignmentType::AlternativeStart { reference_index, query_index }, self),
+                        <<Strategies as AlignmentStrategySelector>::PrimaryMatch as PrimaryMatchStrategy<<Strategies as AlignmentStrategySelector>::Cost>>::generate_successor_identifier_primary_extra_data(node.node_data.identifier, alignment_type, self),
                     ),
                     <Strategies as AlignmentStrategySelector>::Cost::zero(),
-                    AlignmentType::AlternativeStart {reference_index, query_index},
+                    alignment_type,
                     self,
                 );
                 opened_nodes_output.extend(
@@ -231,10 +237,8 @@ impl<
                 gap_type,
                 ..
             } => {
-                debug_assert!(reference_index != usize::MAX, "{node:?}");
-                debug_assert!(query_index != usize::MAX, "{node:?}");
-                debug_assert!(reference_index < isize::MAX as usize, "{node:?}");
-                debug_assert!(query_index < isize::MAX as usize, "{node:?}");
+                let reference_index = index(reference_index);
+                let query_index = index(query_index);
 
                 let output = false;
                 if output {
@@ -360,12 +364,14 @@ impl<
 
                 let (ancestor_entrance_index, ancestor_length) = match template_switch_ancestor {
                     TemplateSwitchAncestor::Reference => {
-                        (entrance_reference_index, self.reference.len())
+                        (index(entrance_reference_index), self.reference.len())
                     }
-                    TemplateSwitchAncestor::Query => (entrance_query_index, self.query.len()),
+                    TemplateSwitchAncestor::Query => {
+                        (index(entrance_query_index), self.query.len())
+                    }
                 };
-                let ancestor_index =
-                    ancestor_entrance_index as isize + template_switch_first_offset;
+                let first_offset = offset(template_switch_first_offset);
+                let ancestor_index = ancestor_entrance_index as isize + first_offset;
 
                 // The ancestor index only needs to stay within `0..=ancestor_length`,
                 // independently of the template switch direction.
@@ -379,12 +385,12 @@ impl<
                 if template_switch_first_offset >= 0 && ancestor_index < ancestor_length as isize {
                     let new_cost = config
                         .offset_costs(template_switch_descendant, template_switch_ancestor)
-                        .evaluate(&(&template_switch_first_offset + 1));
+                        .evaluate(&(first_offset + 1));
 
                     if new_cost != Strategies::Cost::max_value() {
                         let old_cost = config
                             .offset_costs(template_switch_descendant, template_switch_ancestor)
-                            .evaluate(&template_switch_first_offset);
+                            .evaluate(&first_offset);
                         assert!(new_cost >= old_cost);
                         let cost_increment = new_cost - old_cost;
 
@@ -401,12 +407,12 @@ impl<
                 if template_switch_first_offset <= 0 && ancestor_index > 0 {
                     let new_cost = config
                         .offset_costs(template_switch_descendant, template_switch_ancestor)
-                        .evaluate(&(&template_switch_first_offset - 1));
+                        .evaluate(&(first_offset - 1));
 
                     if new_cost != Strategies::Cost::max_value() {
                         let old_cost = config
                             .offset_costs(template_switch_descendant, template_switch_ancestor)
-                            .evaluate(&template_switch_first_offset);
+                            .evaluate(&first_offset);
                         assert!(new_cost >= old_cost);
                         let cost_increment = new_cost - old_cost;
 
@@ -446,6 +452,9 @@ impl<
                 gap_type,
                 ..
             } => {
+                let length = index(length);
+                let descendant_index = index(descendant_index);
+                let ancestor_index = index(ancestor_index);
                 let output = false;
                 let output_detail = false;
                 if output {
@@ -593,19 +602,20 @@ impl<
                 let (entrance_descendant_index, entrance_anti_descendant_index) =
                     match template_switch_descendant {
                         TemplateSwitchDescendant::Reference => {
-                            (entrance_reference_index, entrance_query_index)
+                            (index(entrance_reference_index), index(entrance_query_index))
                         }
                         TemplateSwitchDescendant::Query => {
-                            (entrance_query_index, entrance_reference_index)
+                            (index(entrance_query_index), index(entrance_reference_index))
                         }
                     };
 
-                let descendant_inner_length = descendant_index - entrance_descendant_index;
+                let descendant_inner_length = index(descendant_index) - entrance_descendant_index;
                 let length_difference =
-                    anti_descendant_gap - isize::try_from(descendant_inner_length).unwrap();
+                    offset(anti_descendant_gap) - isize::try_from(descendant_inner_length).unwrap();
                 // The index in the anti-descendant at which the primary alignment continues after the template switch.
-                let anti_descendant_index =
-                    isize::try_from(entrance_anti_descendant_index).unwrap() + anti_descendant_gap;
+                let anti_descendant_index = isize::try_from(entrance_anti_descendant_index)
+                    .unwrap()
+                    + offset(anti_descendant_gap);
 
                 if length_difference >= 0
                     && anti_descendant_index < anti_descendant_range.end as isize
@@ -651,7 +661,7 @@ impl<
                 // Evaluate anti-descendant gap cost only here, because it may not be non-decreasing.
                 let anti_descendant_gap_cost = config
                     .anti_descendant_gap_costs(template_switch_direction)
-                    .evaluate(&anti_descendant_gap);
+                    .evaluate(&offset(anti_descendant_gap));
 
                 opened_nodes_output.extend(
                     node.generate_primary_reentry_successor(self, anti_descendant_gap_cost)
@@ -676,20 +686,23 @@ impl<
                 query_index,
                 ..
             } => {
-                reference_index == self.range.reference_limit()
-                    && query_index == self.range.query_limit()
+                index(reference_index) == self.range.reference_limit()
+                    && index(query_index) == self.range.query_limit()
             }
             Identifier::PrimaryReentry {
                 reference_index,
                 query_index,
                 ..
             } => {
-                (reference_index == self.range.reference_limit()
-                    && query_index == self.range.query_limit())
+                (index(reference_index) == self.range.reference_limit()
+                    && index(query_index) == self.range.query_limit())
                     || self
                         .additional_tsm_starts_and_ends
                         .explicit_tsm_ends
-                        .contains(&AlignmentCoordinates::new(reference_index, query_index))
+                        .contains(&AlignmentCoordinates::new(
+                            index(reference_index),
+                            index(query_index),
+                        ))
             }
             _ => false,
         }
