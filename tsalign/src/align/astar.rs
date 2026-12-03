@@ -74,6 +74,9 @@ pub fn align_a_star_template_switch_distance<
         )
         .map_err(|error| match error {
             AlignerError::Search(error) => search_error(&error, cli.common.arena_index),
+            error @ AlignerError::SequenceTooLong { .. } => anyhow!(
+                "{error}; use the chaining aligner (--alignment-method a-star-chain-ts) for longer sequences"
+            ),
             error => anyhow!(error),
         })?;
     info!("Finished aligning");

@@ -7,6 +7,7 @@ use crate::{alignment_geometry::AlignmentCoordinates, alignment_result::Alignmen
 
 use super::{
     Context,
+    coordinates::{Coordinate, CoordinateOffset, coordinate, index},
     strategies::{AlignmentStrategySelector, primary_match::PrimaryMatchStrategy},
 };
 
@@ -17,51 +18,51 @@ pub enum Identifier<PrimaryExtraData> {
     Root,
     /// An identifier for starting template switches from a different position than given by the alignment ranges.
     AlternativeStart {
-        reference_index: usize,
-        query_index: usize,
+        reference_index: Coordinate,
+        query_index: Coordinate,
     },
     Primary {
-        reference_index: usize,
-        query_index: usize,
+        reference_index: Coordinate,
+        query_index: Coordinate,
         gap_type: GapType,
         data: PrimaryExtraData,
     },
     PrimaryReentry {
-        reference_index: usize,
-        query_index: usize,
+        reference_index: Coordinate,
+        query_index: Coordinate,
         gap_type: GapType,
         data: PrimaryExtraData,
     },
     TemplateSwitchEntrance {
-        entrance_reference_index: usize,
-        entrance_query_index: usize,
+        entrance_reference_index: Coordinate,
+        entrance_query_index: Coordinate,
         template_switch_descendant: TemplateSwitchDescendant,
         template_switch_ancestor: TemplateSwitchAncestor,
         template_switch_direction: TemplateSwitchDirection,
-        template_switch_first_offset: isize,
+        template_switch_first_offset: CoordinateOffset,
     },
     Secondary {
-        entrance_reference_index: usize,
-        entrance_query_index: usize,
+        entrance_reference_index: Coordinate,
+        entrance_query_index: Coordinate,
         template_switch_descendant: TemplateSwitchDescendant,
         template_switch_ancestor: TemplateSwitchAncestor,
         template_switch_direction: TemplateSwitchDirection,
-        length: usize,
+        length: Coordinate,
         /// The index that does not jump.
-        descendant_index: usize,
+        descendant_index: Coordinate,
         /// The index that jumps.
-        ancestor_index: usize,
+        ancestor_index: Coordinate,
         gap_type: GapType,
     },
     TemplateSwitchExit {
-        entrance_reference_index: usize,
-        entrance_query_index: usize,
+        entrance_reference_index: Coordinate,
+        entrance_query_index: Coordinate,
         template_switch_descendant: TemplateSwitchDescendant,
         template_switch_ancestor: TemplateSwitchAncestor,
         template_switch_direction: TemplateSwitchDirection,
         /// The index that does not jump.
-        descendant_index: usize,
-        anti_descendant_gap: isize,
+        descendant_index: Coordinate,
+        anti_descendant_gap: CoordinateOffset,
     },
 }
 
@@ -98,16 +99,11 @@ pub enum TemplateSwitchDirection {
 
 impl<PrimaryExtraData> Identifier<PrimaryExtraData> {
     pub const fn new_primary(
-        reference_index: usize,
-        query_index: usize,
+        reference_index: Coordinate,
+        query_index: Coordinate,
         gap_type: GapType,
         data: PrimaryExtraData,
     ) -> Self {
-        debug_assert!(reference_index != usize::MAX);
-        debug_assert!(query_index != usize::MAX);
-        debug_assert!(reference_index < isize::MAX as usize);
-        debug_assert!(query_index < isize::MAX as usize);
-
         Self::Primary {
             reference_index,
             query_index,
@@ -118,8 +114,8 @@ impl<PrimaryExtraData> Identifier<PrimaryExtraData> {
 
     pub fn new_alternative_start(alignment_coordinates: &AlignmentCoordinates) -> Self {
         Self::AlternativeStart {
-            reference_index: alignment_coordinates.reference(),
-            query_index: alignment_coordinates.query(),
+            reference_index: coordinate(alignment_coordinates.reference()),
+            query_index: coordinate(alignment_coordinates.query()),
         }
     }
 
@@ -142,21 +138,14 @@ impl<PrimaryExtraData> Identifier<PrimaryExtraData> {
                 reference_index,
                 query_index,
                 ..
-            } => {
-                debug_assert!(reference_index != usize::MAX);
-                debug_assert!(query_index != usize::MAX);
-                debug_assert!(reference_index < isize::MAX as usize);
-                debug_assert!(query_index < isize::MAX as usize);
-
-                Self::Primary {
+            } => Self::Primary {
                     reference_index: reference_index + 1,
                     query_index: query_index + 1,
                     gap_type: GapType::None,
                     data: <<Strategies as AlignmentStrategySelector>::PrimaryMatch as PrimaryMatchStrategy<
                     <Strategies as AlignmentStrategySelector>::Cost,
                 >>::generate_successor_identifier_primary_extra_data(self, alignment_type, context),
-                }
-            }
+            },
             other => unreachable!(
                 "Function is only called on primary identifiers, but this is: {other}."
             ),
@@ -182,21 +171,14 @@ impl<PrimaryExtraData> Identifier<PrimaryExtraData> {
                 reference_index,
                 query_index,
                 ..
-            } => {
-                debug_assert!(reference_index != usize::MAX);
-                debug_assert!(query_index != usize::MAX);
-                debug_assert!(reference_index < isize::MAX as usize);
-                debug_assert!(query_index < isize::MAX as usize);
-
-                Self::Primary {
+            } => Self::Primary {
                     reference_index: reference_index + 1,
                     query_index,
                     gap_type: GapType::Deletion,
                     data: <<Strategies as AlignmentStrategySelector>::PrimaryMatch as PrimaryMatchStrategy<
                     <Strategies as AlignmentStrategySelector>::Cost,
                 >>::generate_successor_identifier_primary_extra_data(self, alignment_type, context),
-                }
-            }
+            },
             other => unreachable!(
                 "Function is only called on primary identifiers, but this is: {other}."
             ),
@@ -222,21 +204,14 @@ impl<PrimaryExtraData> Identifier<PrimaryExtraData> {
                 reference_index,
                 query_index,
                 ..
-            } => {
-                debug_assert!(reference_index != usize::MAX);
-                debug_assert!(query_index != usize::MAX);
-                debug_assert!(reference_index < isize::MAX as usize);
-                debug_assert!(query_index < isize::MAX as usize);
-
-                Self::Primary {
+            } => Self::Primary {
                     reference_index,
                     query_index: query_index + 1,
                     gap_type: GapType::Insertion,
                     data: <<Strategies as AlignmentStrategySelector>::PrimaryMatch as PrimaryMatchStrategy<
                     <Strategies as AlignmentStrategySelector>::Cost,
                 >>::generate_successor_identifier_primary_extra_data(self, alignment_type, context),
-                }
-            }
+            },
             other => unreachable!(
                 "Function is only called on primary identifiers, but this is: {other}."
             ),
@@ -413,6 +388,23 @@ impl<PrimaryExtraData> Identifier<PrimaryExtraData> {
         }
     }
 
+    /// Returns the reference and query coordinates of primary identifiers, and `None` for other variants.
+    pub fn primary_coordinates(&self) -> Option<(Coordinate, Coordinate)> {
+        match *self {
+            Self::Primary {
+                reference_index,
+                query_index,
+                ..
+            }
+            | Self::PrimaryReentry {
+                reference_index,
+                query_index,
+                ..
+            } => Some((reference_index, query_index)),
+            _ => None,
+        }
+    }
+
     /// Returns the anti-diagonal for variants where it exists, or [`usize::MAX`](core::primitive::usize::MAX) otherwise.
     pub fn anti_diagonal(self) -> usize {
         match self {
@@ -420,14 +412,7 @@ impl<PrimaryExtraData> Identifier<PrimaryExtraData> {
                 reference_index,
                 query_index,
                 ..
-            } => {
-                debug_assert!(reference_index != usize::MAX);
-                debug_assert!(query_index != usize::MAX);
-                debug_assert!(reference_index < isize::MAX as usize);
-                debug_assert!(query_index < isize::MAX as usize);
-
-                reference_index + query_index
-            }
+            } => index(reference_index) + index(query_index),
             _ => usize::MAX,
         }
     }

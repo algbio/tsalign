@@ -12,6 +12,7 @@ use template_switch_error_free_inners::MatchTable;
 
 use crate::aligner::{
     Context, Identifier, Node,
+    coordinates::{Coordinate, index},
     identifier::{GapType, TemplateSwitchAncestor, TemplateSwitchDescendant},
 };
 use crate::config::TemplateSwitchConfig;
@@ -149,8 +150,8 @@ pub struct LookaheadMemoryKey {
     template_switch_descendant: TemplateSwitchDescendant,
     template_switch_ancestor: TemplateSwitchAncestor,
     template_switch_direction: TemplateSwitchDirection,
-    descendant_index: usize,
-    ancestor_index: usize,
+    descendant_index: Coordinate,
+    ancestor_index: Coordinate,
 }
 
 impl<Cost: AStarCost> TemplateSwitchMinLengthStrategy<Cost>
@@ -332,35 +333,38 @@ impl<const FILTER_MISMATCHING_ENTRIES: bool, Cost: AStarCost> TemplateSwitchMinL
                 TemplateSwitchDescendant::Reference => context.reference.len(),
                 TemplateSwitchDescendant::Query => context.query.len(),
             },
-            descendant_index,
-            ancestor_index,
+            index(descendant_index),
+            index(ancestor_index),
             context.config.template_switch_min_length,
         ) {
             // There are not enough characters in the descendant or ancestor sequence for a match of minimum length.
             false
         } else {
             let ancestor_rc_index = match template_switch_ancestor {
-                TemplateSwitchAncestor::Reference => {
-                    context.reference.len().checked_sub(ancestor_index).unwrap()
-                }
-                TemplateSwitchAncestor::Query => {
-                    context.query.len().checked_sub(ancestor_index).unwrap()
-                }
+                TemplateSwitchAncestor::Reference => context
+                    .reference
+                    .len()
+                    .checked_sub(index(ancestor_index))
+                    .unwrap(),
+                TemplateSwitchAncestor::Query => context
+                    .query
+                    .len()
+                    .checked_sub(index(ancestor_index))
+                    .unwrap(),
             };
             let match_table = context.memory.template_switch_min_length.as_ref().unwrap();
 
             match (template_switch_descendant, template_switch_ancestor) {
                 (TemplateSwitchDescendant::Reference, TemplateSwitchAncestor::Reference) => {
-                    match_table.has_reference_reference_match(descendant_index, ancestor_rc_index)
+                    match_table
+                        .has_reference_reference_match(index(descendant_index), ancestor_rc_index)
                 }
-                (TemplateSwitchDescendant::Reference, TemplateSwitchAncestor::Query) => {
-                    match_table.has_reference_query_match(descendant_index, ancestor_rc_index)
-                }
-                (TemplateSwitchDescendant::Query, TemplateSwitchAncestor::Reference) => {
-                    match_table.has_query_reference_match(descendant_index, ancestor_rc_index)
-                }
+                (TemplateSwitchDescendant::Reference, TemplateSwitchAncestor::Query) => match_table
+                    .has_reference_query_match(index(descendant_index), ancestor_rc_index),
+                (TemplateSwitchDescendant::Query, TemplateSwitchAncestor::Reference) => match_table
+                    .has_query_reference_match(index(descendant_index), ancestor_rc_index),
                 (TemplateSwitchDescendant::Query, TemplateSwitchAncestor::Query) => {
-                    match_table.has_query_query_match(descendant_index, ancestor_rc_index)
+                    match_table.has_query_query_match(index(descendant_index), ancestor_rc_index)
                 }
             }
         };
@@ -443,20 +447,24 @@ impl<Cost: AStarCost> TemplateSwitchMinLengthStrategy<Cost>
                 TemplateSwitchDescendant::Reference => context.reference.len(),
                 TemplateSwitchDescendant::Query => context.query.len(),
             },
-            descendant_index,
-            ancestor_index,
+            index(descendant_index),
+            index(ancestor_index),
             context.config.template_switch_min_length,
         ) {
             // There are not enough characters in the descendant or ancestor sequence for a match of minimum length.
             false
         } else {
             let ancestor_rc_index = match template_switch_ancestor {
-                TemplateSwitchAncestor::Reference => {
-                    context.reference.len().checked_sub(ancestor_index).unwrap()
-                }
-                TemplateSwitchAncestor::Query => {
-                    context.query.len().checked_sub(ancestor_index).unwrap()
-                }
+                TemplateSwitchAncestor::Reference => context
+                    .reference
+                    .len()
+                    .checked_sub(index(ancestor_index))
+                    .unwrap(),
+                TemplateSwitchAncestor::Query => context
+                    .query
+                    .len()
+                    .checked_sub(index(ancestor_index))
+                    .unwrap(),
             };
             let match_table = context
                 .memory
@@ -467,16 +475,15 @@ impl<Cost: AStarCost> TemplateSwitchMinLengthStrategy<Cost>
 
             match (template_switch_descendant, template_switch_ancestor) {
                 (TemplateSwitchDescendant::Reference, TemplateSwitchAncestor::Reference) => {
-                    match_table.has_reference_reference_match(descendant_index, ancestor_rc_index)
+                    match_table
+                        .has_reference_reference_match(index(descendant_index), ancestor_rc_index)
                 }
-                (TemplateSwitchDescendant::Reference, TemplateSwitchAncestor::Query) => {
-                    match_table.has_reference_query_match(descendant_index, ancestor_rc_index)
-                }
-                (TemplateSwitchDescendant::Query, TemplateSwitchAncestor::Reference) => {
-                    match_table.has_query_reference_match(descendant_index, ancestor_rc_index)
-                }
+                (TemplateSwitchDescendant::Reference, TemplateSwitchAncestor::Query) => match_table
+                    .has_reference_query_match(index(descendant_index), ancestor_rc_index),
+                (TemplateSwitchDescendant::Query, TemplateSwitchAncestor::Reference) => match_table
+                    .has_query_reference_match(index(descendant_index), ancestor_rc_index),
                 (TemplateSwitchDescendant::Query, TemplateSwitchAncestor::Query) => {
-                    match_table.has_query_query_match(descendant_index, ancestor_rc_index)
+                    match_table.has_query_query_match(index(descendant_index), ancestor_rc_index)
                 }
             }
         };
@@ -706,9 +713,9 @@ impl<
         let Identifier::Secondary { length, .. } = node.node_data.identifier else {
             unreachable!("A non-secondary node was closed before a target was closed.")
         };
-        debug_assert!(length <= self.context.config.template_switch_min_length);
+        debug_assert!(index(length) <= self.context.config.template_switch_min_length);
 
-        length == self.context.config.template_switch_min_length
+        index(length) == self.context.config.template_switch_min_length
     }
 
     fn cost_limit(&self) -> Option<Strategies::Cost> {

@@ -215,3 +215,44 @@ def test_arena_full_error_is_a_memory_error():
     # A full arena cannot be provoked from Python (it needs 2^32 nodes), see the Rust tests of lib_tsalign.
     assert issubclass(tsalign.ArenaFullError, MemoryError)
     assert "arena_index" in tsalign.ArenaFullError.__doc__
+
+
+# Issue #296: the classic aligner stores its coordinates in 16 bits, so it supports sequences of at most 65535
+# characters (after removing the gap characters). Longer sequences raise ValueError instead of a Rust panic.
+MAX_SEQUENCE_LENGTH = 65535
+
+
+def random_sequence(length):
+    import random
+
+    rng = random.Random(296)
+    return "".join(rng.choice("ACGT") for _ in range(length))
+
+
+@pytest.mark.parametrize("align", [tsalign.align, Aligner().align])
+def test_sequences_of_max_length(align):
+    sequence = random_sequence(MAX_SEQUENCE_LENGTH)
+    result = align(sequence, sequence)
+    assert result is not None
+    assert result.cigar() == f"{MAX_SEQUENCE_LENGTH}="
+    assert result.stats()["cost"] == 0
+    # Gap characters do not count.
+    result = align("-" + sequence + "-", sequence, gap_characters="-")
+    assert result is not None
+    assert result.cigar() == f"{MAX_SEQUENCE_LENGTH}="
+
+
+@pytest.mark.parametrize("align", [tsalign.align, Aligner().align])
+def test_too_long_sequences_raise_value_error(align):
+    long = random_sequence(MAX_SEQUENCE_LENGTH + 1)
+    short = long[:100]
+    message = "is too long for the classic aligner: it has 65536 characters, but at most 65535 are supported"
+    with pytest.raises(ValueError, match="Reference " + message):
+        align(long, short)
+    with pytest.raises(ValueError, match="Query " + message):
+        align(short, long)
+    # The coordinates refer to the whole sequences, so a short range does not help.
+    with pytest.raises(ValueError, match="Reference " + message):
+        align(long, short, reference_limit=10, query_limit=10)
+    with pytest.raises(ValueError, match="tsalign.ChainAligner"):
+        align(long, short)

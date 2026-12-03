@@ -109,6 +109,11 @@ cargo fmt --check
 - The classic aligner's `lower_bound` chaining strategy (`LowerBoundChainingStrategy`) is disabled in the CLI, the
   Python bindings and the public `Aligner` API (#248: too expensive, chain lower bound 0 in practice). Its code and its
   lib-internal tests (`lib_tsalign/src/aligner/configurable/tests.rs`, via a `#[cfg(test)]` selector variant) are kept.
+- The classic aligner's A* nodes store sequence positions as `Coordinate = u16` and offsets as `CoordinateOffset = i32`
+  (`lib_tsalign/src/aligner/coordinates.rs`, #296), so it rejects sequences longer than 65535 characters
+  (`AlignerError::SequenceTooLong`, checked in `template_switch_distance_a_star_align`); the limit applies to the whole
+  sequences, not the range. Nodes store the compact `EdgeType` (`aligner/edge_type.rs`), which is converted to
+  `AlignmentType` when backtracking. `node_sizes` in `lib_tsalign/src/tests.rs` pins the node size (64 bytes).
 
 ## GitHub
 

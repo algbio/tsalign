@@ -16,6 +16,7 @@ use crate::{
     aligner::{
         Context, Identifier, Node,
         context::{DynamicStrategies, Memory},
+        coordinates::{index, offset},
         identifier::GapType,
         strategies::{
             AlignmentStrategySelection, chaining::NoChainingStrategy,
@@ -136,6 +137,8 @@ impl<Cost: AStarCost> TemplateSwitchLowerBoundMatrix<Cost> {
                                 query_index,
                                 ..
                             } => {
+                                let (reference_index, query_index) =
+                                    (index(reference_index), index(query_index));
                                 reference_index == 0
                                     || query_index == 0
                                     || reference_index == genome_length - 1
@@ -149,10 +152,10 @@ impl<Cost: AStarCost> TemplateSwitchLowerBoundMatrix<Cost> {
                             } => {
                                 debug_assert_eq!(gap_type, GapType::None);
 
-                                let reentry_x =
-                                    isize::try_from(reference_index).unwrap() - root_xy_isize;
+                                let reentry_x = isize::try_from(index(reference_index)).unwrap()
+                                    - root_xy_isize;
                                 let reentry_y =
-                                    isize::try_from(query_index).unwrap() - root_xy_isize;
+                                    isize::try_from(index(query_index)).unwrap() - root_xy_isize;
 
                                 trace!(
                                     "Found target {} at cost {}",
@@ -193,6 +196,10 @@ impl<Cost: AStarCost> TemplateSwitchLowerBoundMatrix<Cost> {
                                 template_switch_first_offset,
                                 ..
                             } => {
+                                let (entrance_reference_index, entrance_query_index) =
+                                    (index(entrance_reference_index), index(entrance_query_index));
+                                let template_switch_first_offset =
+                                    offset(template_switch_first_offset);
                                 entrance_reference_index == 0
                                     || entrance_query_index == 0
                                     || entrance_reference_index == genome_length - 1
@@ -206,6 +213,8 @@ impl<Cost: AStarCost> TemplateSwitchLowerBoundMatrix<Cost> {
                                 ancestor_index,
                                 ..
                             } => {
+                                let (descendant_index, ancestor_index) =
+                                    (index(descendant_index), index(ancestor_index));
                                 descendant_index == 0
                                     || descendant_index == genome_length - 1
                                     || ancestor_index == 0
@@ -219,7 +228,7 @@ impl<Cost: AStarCost> TemplateSwitchLowerBoundMatrix<Cost> {
                                 let cost_increment = context
                                     .config
                                     .anti_descendant_gap_costs(template_switch_direction)
-                                    .evaluate(&anti_descendant_gap);
+                                    .evaluate(&offset(anti_descendant_gap));
                                 node.generate_primary_reentry_successor(context, cost_increment)
                                     .is_none()
                             }

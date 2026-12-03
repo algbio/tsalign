@@ -10,9 +10,7 @@ use self::{
     },
 };
 use compact_genome::interface::sequence::GenomeSequence;
-use generic_a_star::{
-    AStar, AStarContext, AStarError, AStarResult, arena::ArenaIndex, reset::Reset,
-};
+use generic_a_star::{AStar, AStarContext, AStarResult, arena::ArenaIndex, reset::Reset};
 use log::{debug, info};
 
 use crate::{
@@ -20,11 +18,14 @@ use crate::{
     alignment_geometry::AlignmentRange,
     alignment_result::{AlignmentResult, TSMUncertaintyRangeExtensionMode},
     config,
+    error::AlignerError,
 };
 
 pub mod configurable;
 pub mod context;
+pub mod coordinates;
 pub mod display;
+pub mod edge_type;
 mod identifier;
 pub mod lower_bounds;
 mod node;
@@ -43,7 +44,10 @@ pub use node::{Node, NodeData};
 ///
 /// # Errors
 ///
-/// Returns [`AStarError::ArenaFull`] if the search needs more nodes at the same time than `I` allows.
+/// Returns [`AlignerError::SequenceTooLong`] if the reference or the query is longer than
+/// [`MAX_SEQUENCE_LENGTH`](coordinates::MAX_SEQUENCE_LENGTH).
+/// Returns [`AlignerError::Search`] with [`AStarError::ArenaFull`](generic_a_star::AStarError::ArenaFull)
+/// if the search needs more nodes at the same time than `I` allows.
 #[expect(clippy::too_many_arguments)]
 pub fn template_switch_distance_a_star_align<
     Strategies: AlignmentStrategySelector<
@@ -70,10 +74,11 @@ pub fn template_switch_distance_a_star_align<
     extend_beyond_range: bool,
     tsm_uncertainty_range_extension_mode: TSMUncertaintyRangeExtensionMode,
     template_switch_count_memory: <Strategies::TemplateSwitchCount as TemplateSwitchCountStrategy>::Memory,
-) -> Result<AlignmentResult<Strategies::Cost>, AStarError>
+) -> Result<AlignmentResult<Strategies::Cost>, AlignerError>
 where
     Strategies::Cost: From<u64>,
 {
+    coordinates::check_sequence_lengths(reference.len(), query.len())?;
     debug!("Reference sequence: {}", reference.as_string());
     debug!("Query sequence: {}", query.as_string());
 

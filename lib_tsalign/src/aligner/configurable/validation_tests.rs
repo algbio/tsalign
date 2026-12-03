@@ -365,3 +365,185 @@ fn full_arena_is_an_error() {
         u64.statistics().opened_nodes
     );
 }
+
+/// A pseudo-random DNA sequence of the given length.
+fn random_sequence(length: usize, seed: u64) -> Vec<u8> {
+    let mut state = seed;
+    (0..length)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            b"ACGT"[(state % 4) as usize]
+        })
+        .collect()
+}
+
+/// The classic aligner stores its coordinates as [`Coordinate`](crate::aligner::coordinates::Coordinate)s,
+/// so sequences of [`MAX_SEQUENCE_LENGTH`](crate::aligner::coordinates::MAX_SEQUENCE_LENGTH) characters work (issue #296).
+#[test]
+fn accepts_sequences_of_max_length() {
+    use crate::aligner::coordinates::MAX_SEQUENCE_LENGTH;
+    assert_eq!(MAX_SEQUENCE_LENGTH, usize::from(u16::MAX));
+
+    let aligner = Aligner::<DnaAlphabet>::default();
+    let sequence = random_sequence(MAX_SEQUENCE_LENGTH, 0x2545_f491_4f6c_dd1d);
+
+    let result = align(&aligner, &sequence, &sequence, None, &[]).unwrap();
+    let AlignmentResult::WithTarget { statistics, .. } = &result else {
+        panic!("no alignment: {result:?}");
+    };
+    assert_eq!(statistics.cost, 0.0);
+    assert_eq!(result.cigar(), format!("{MAX_SEQUENCE_LENGTH}="));
+
+    // Gap characters do not count.
+    let mut gapped = sequence.clone();
+    gapped.insert(100, b'-');
+    gapped.push(b'-');
+    let result = align(&aligner, &gapped, &sequence, None, b"-").unwrap();
+    assert_eq!(result.cigar(), format!("{MAX_SEQUENCE_LENGTH}="));
+}
+
+/// A sequence longer than [`MAX_SEQUENCE_LENGTH`](crate::aligner::coordinates::MAX_SEQUENCE_LENGTH)
+/// is rejected with an error instead of a panic, even if the range is short (issue #296).
+#[test]
+fn rejects_too_long_sequences() {
+    use crate::aligner::coordinates::MAX_SEQUENCE_LENGTH;
+
+    let aligner = Aligner::<DnaAlphabet>::default();
+    let long = random_sequence(MAX_SEQUENCE_LENGTH + 1, 0x2545_f491_4f6c_dd1d);
+    let short = &long[..100];
+
+    for (reference, query, range, sequence) in [
+        (&long[..], short, None, SequenceRole::Reference),
+        (short, &long[..], None, SequenceRole::Query),
+        (&long[..], &long[..], None, SequenceRole::Reference),
+        // The coordinates refer to the whole sequences, so a short range does not help.
+        (
+            &long[..],
+            short,
+            Some(AlignmentRange::new(0, 0, 10, 10)),
+            SequenceRole::Reference,
+        ),
+        (
+            short,
+            &long[..],
+            Some(AlignmentRange::new(0, 0, 10, 10)),
+            SequenceRole::Query,
+        ),
+    ] {
+        let error = align(&aligner, reference, query, range, &[]).unwrap_err();
+        assert_eq!(
+            error,
+            AlignerError::SequenceTooLong {
+                sequence,
+                length: MAX_SEQUENCE_LENGTH + 1,
+                max_length: MAX_SEQUENCE_LENGTH,
+            }
+        );
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "{} is too long for the classic aligner: it has 65536 characters, but at most 65535 are supported",
+                sequence.capitalised()
+            )
+        );
+    }
+
+    // The lower-level API checks the lengths as well.
+    let reference = VectorGenome::<DnaAlphabet>::from_slice_u8(&long).unwrap();
+    let query = VectorGenome::<DnaAlphabet>::from_slice_u8(short).unwrap();
+    let error = aligner
+        .align_sequences(
+            "reference",
+            reference.as_genome_subsequence(),
+            "query",
+            query.as_genome_subsequence(),
+            AlignmentRange::new(0, 0, 10, 10),
+            AdditionalExplicitTSMStartsAndEnds::default(),
+            None,
+            None,
+            true,
+            TSMUncertaintyRangeExtensionMode::None,
+        )
+        .unwrap_err();
+    assert!(
+        matches!(
+            error,
+            AlignerError::SequenceTooLong {
+                sequence: SequenceRole::Reference,
+                ..
+            }
+        ),
+        "{error:?}"
+    );
+}
+
+/// A template switch at the end of sequences of maximum length, where the coordinates in the nodes are close to
+/// [`Coordinate::MAX`](crate::aligner::coordinates::Coordinate).
+/// The same alignment is found on a short suffix of the sequences, with the range shifted accordingly.
+#[test]
+fn template_switch_at_the_end_of_max_length_sequences() {
+    use crate::aligner::coordinates::MAX_SEQUENCE_LENGTH;
+
+    let reference = random_sequence(MAX_SEQUENCE_LENGTH, 0x9e37_79b9_7f4a_7c15);
+    // Replace a part close to the end of the query by its reverse complement.
+    let mut query = reference.clone();
+    let inversion = MAX_SEQUENCE_LENGTH - 40..MAX_SEQUENCE_LENGTH - 10;
+    let reverse_complement: Vec<u8> = reference[inversion.clone()]
+        .iter()
+        .rev()
+        .map(|c| match c {
+            b'A' => b'T',
+            b'C' => b'G',
+            b'G' => b'C',
+            b'T' => b'A',
+            _ => unreachable!(),
+        })
+        .collect();
+    query.splice(inversion, reverse_complement);
+
+    let aligner = Aligner::<DnaAlphabet>::default();
+    let align_suffix = |offset: usize| {
+        aligner
+            .align(
+                "reference",
+                &reference[offset..],
+                "query",
+                &query[offset..],
+                Some(AlignmentRange::new(
+                    MAX_SEQUENCE_LENGTH - 100 - offset,
+                    MAX_SEQUENCE_LENGTH - 100 - offset,
+                    MAX_SEQUENCE_LENGTH - offset,
+                    MAX_SEQUENCE_LENGTH - offset,
+                )),
+                &[],
+                None,
+                None,
+                false,
+                TSMUncertaintyRangeExtensionMode::EqualCostIgnoreGeometry,
+            )
+            .unwrap()
+    };
+
+    let full = align_suffix(0);
+    let suffix = align_suffix(MAX_SEQUENCE_LENGTH - 1000);
+    let (
+        AlignmentResult::WithTarget {
+            alignment: full_alignment,
+            statistics: full_statistics,
+        },
+        AlignmentResult::WithTarget {
+            alignment: suffix_alignment,
+            statistics: suffix_statistics,
+        },
+    ) = (&full, &suffix)
+    else {
+        panic!("no alignment: {full:?} {suffix:?}");
+    };
+
+    assert_eq!(full_statistics.template_switch_amount, 1.0, "{full:?}");
+    assert_eq!(full_statistics.cost, suffix_statistics.cost);
+    assert_eq!(full.cigar(), suffix.cigar());
+    assert_eq!(full_alignment, suffix_alignment);
+}
