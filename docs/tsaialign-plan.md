@@ -4,9 +4,20 @@ This draft records a short feasibility discussion for `lib_tsaialign`. Expect su
 
 ## Goal and scope
 
-Return a valid, plausible pairwise alignment for sequences up to 1,024 bases each, with an explicit work budget for hard cases. Classic A* works very well for close pairs, and the anchor-based chainer handles more divergent pairs. Some observed inputs with alignment costs of 50 or more and long dissimilar middles have taken hours. Profile those cases to find where the time goes before choosing what to optimize. Use cost 50 as a benchmark stratum based on a recorded score.
+Return a valid, plausible full-length pairwise alignment with an explicit work budget for hard cases. Target performance at 1,024 bp per sequence. Accept longer inputs without a length cutoff at 1,024 bp; good performance beyond the target is a bonus. Classic A* works very well for close pairs, and the anchor-based chainer handles more divergent pairs. Some observed inputs with alignment costs of 50 or more and long dissimilar middles have taken hours. Profile those cases to find where the time goes before choosing what to optimize. Use cost 50 as a benchmark stratum based on a recorded score.
 
 Start with full-length DNA pairs and a shared scoring configuration. Begin with zero or one reverse template switch mutation (TSM) across the ancestor and descendant combinations supported by the chainer. Use four TSMs as a working cap for later experiments and benchmark its effect on runtime and quality.
+
+## Fixed scoring metric
+
+Ship one versioned metric file inside `lib_tsaialign`. Use it by default. When the caller supplies a metric, compare its parsed scoring configuration with the bundled version. Accept an equivalent configuration and return a descriptive error on mismatch before alignment. Use the same metric for scoring, trace validation and benchmark comparisons.
+
+The [v1 metric](../lib_tsaialign/metric-v1.tsa) uses the [chainer default](../lib_ts_chainalign/default_config.tsa) with four changes. The forward events (repeats) RRF, RQF, QRF and QQF have infinite base cost. Reverse template switch mutations (TSMs) retain base cost 2 for all four ancestor/descendant combinations. All remaining chainer settings carry over unchanged.
+
+Acceptance checks:
+
+- Omitted and explicitly equivalent metrics select identical scoring. A changed cost produces a mismatch error.
+- Exercise pairs at 1,024 bp and above, including a pair with only one input above the target. Input length alone must not trigger rejection at this threshold.
 
 ## Valid output and scoring
 

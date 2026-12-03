@@ -804,6 +804,12 @@ dependencies = [
 [[package]]
 name = "lib_tsaialign"
 version = "0.1.0"
+dependencies = [
+ "compact-genome",
+ "generic_a_star",
+ "lib_tsalign",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "lib_tsalign"
