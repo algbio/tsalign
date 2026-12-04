@@ -284,14 +284,7 @@ fn tsaialign(
         &range,
         costs,
     )
-    .map_err(|error| match error {
-        lib_tsaialign::AlignError::Metric(_) | lib_tsaialign::AlignError::Range(_) => {
-            PyValueError::new_err(error.to_string())
-        }
-        lib_tsaialign::AlignError::NotImplemented { .. } => {
-            pyo3::exceptions::PyNotImplementedError::new_err(error.to_string())
-        }
-    })?;
+    .map_err(|error| PyValueError::new_err(error.to_string()))?;
     binding_result(py, result)
 }
 
