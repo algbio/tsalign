@@ -359,7 +359,7 @@ struct CliPairInput {
 enum AlignmentMethod {
     AStarTemplateSwitch,
     AStarChainTS,
-    /// Experimental aligner with fixed metric v1 (stub).
+    /// Experimental aialigner (not yet finished).
     Tsaialign,
 }
 
@@ -469,19 +469,7 @@ const RANGE_ARGUMENTS: &[&str] = &[
 fn reject_ignored_arguments(cli: &Cli, matches: &ArgMatches) -> Result<()> {
     match cli.common.alignment_method {
         AlignmentMethod::Tsaialign => {
-            for (id, flag) in A_STAR_ONLY_ARGUMENTS.iter().chain(CHAIN_ONLY_ARGUMENTS) {
-                ensure!(
-                    !is_explicit(matches, id),
-                    "{flag} is unsupported by tsaialign"
-                );
-            }
-            for id in ["cost_limit", "arena_index"] {
-                ensure!(
-                    !is_explicit(matches, id),
-                    "--{} is unsupported by tsaialign",
-                    id.replace('_', "-")
-                );
-            }
+            bail!("The aialigner is not yet finished.");
         }
         AlignmentMethod::AStarTemplateSwitch => {
             reject_method_arguments(
