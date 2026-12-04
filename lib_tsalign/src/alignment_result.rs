@@ -373,7 +373,7 @@ impl<Cost: AStarCost> AlignmentResult<Cost> {
     }
 }
 
-impl<Cost: AStarCost + From<u64>> AlignmentResult<Cost> {
+impl<Cost: AStarCost> AlignmentResult<Cost> {
     /// Heuristically extend the alignment beyond the alignment range as long as this does not increase the alignment cost.
     ///
     /// Returns the amount of steps the alignment was extended.
@@ -405,7 +405,7 @@ impl<Cost: AStarCost + From<u64>> AlignmentResult<Cost> {
             range.query_offset(),
             config,
         );
-        let alignment_cost = (statistics.cost.round().raw() as u64).into();
+        let alignment_cost = Cost::from_usize(statistics.cost.round().raw() as usize);
         debug_assert_eq!(
             current_cost,
             alignment_cost,
@@ -579,7 +579,10 @@ impl<Cost: AStarCost + From<u64>> AlignmentResult<Cost> {
                     ignore_geometry_cost,
                 );
                 if !ignore_geometry_cost {
-                    debug_assert_eq!(current_cost, (statistics.cost.round().raw() as u64).into());
+                    debug_assert_eq!(
+                        current_cost,
+                        Cost::from_usize(statistics.cost.round().raw() as usize)
+                    );
                 }
 
                 // Move start to the left
