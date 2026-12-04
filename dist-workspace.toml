@@ -28,7 +28,7 @@ dispatch-releases = true
 # cdylib, which musl targets cannot build.
 precise-builds = true
 # Pull requests only run `dist plan` (cheap); the full build runs on release.
-pr-run-mode = "upload"
+pr-run-mode = "plan"
 # Attach the Python wheels and sdist built by `python.yml` to the GitHub release.
 global-artifacts-jobs = ["./release-python-artifacts"]
 # Sign the build provenance of the binaries with GitHub artifact attestations.
