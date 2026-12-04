@@ -217,11 +217,23 @@ def test_arena_full_error_is_a_memory_error():
     assert "arena_index" in tsalign.ArenaFullError.__doc__
 
 
-def test_tsaialign_stub_and_metric_errors():
+@pytest.mark.parametrize(("reference", "query"), [
+    ("ACGT", "ACGT"), ("GGAGGAGGTT", "AACCTCCTCC"),
+    ("ACGTTTTGCA", "ACGGCA"), ("ACGGCA", "ACGTTTTGCA"),
+    ("C" * 1025, "C" * 1024),
+])
+def test_tsaialign_matches_classic_without_switches(reference, query):
+    # The classic default has the same primary A/C/G/T costs as metric v1.
+    expected = Aligner(no_ts=True).align(reference, query)
+    actual = tsalign.align(reference, query, method="tsaialign")
+    assert actual.stats()["cost"] == expected.stats()["cost"]
+    assert actual.stats()["template_switch_amount"] == 0
+
+
+def test_tsaialign_default_and_explicit_metric():
     metric = pathlib.Path(__file__).resolve().parents[2] / "lib_tsaialign" / "metric-v1.tsa"
     for kwargs in ({}, {"costs_file": metric}, {"costs": metric.read_text() + "\n"}):
-        with pytest.raises(NotImplementedError, match="tsaialign alignment is not implemented"):
-            tsalign.align(REFERENCE, QUERY, method="tsaialign", **kwargs)
+        assert tsalign.align(REFERENCE, QUERY, method="tsaialign", **kwargs).stats()["template_switch_amount"] == 0
 
     with pytest.raises(ValueError, match="differs from tsaialign metric v1"):
         tsalign.align(REFERENCE, QUERY, method="tsaialign", costs=tsalign.CHAIN_ALIGNER_DEFAULT_COSTS)
@@ -234,8 +246,7 @@ def test_tsaialign_stub_and_metric_errors():
     {"range": AlignmentRange(query_start=len(QUERY)), "reference_limit": 1000},
 ])
 def test_tsaialign_accepts_ranges(kwargs):
-    with pytest.raises(NotImplementedError):
-        tsalign.align(REFERENCE, QUERY, method="tsaialign", **kwargs)
+    assert tsalign.align(REFERENCE, QUERY, method="tsaialign", **kwargs) is not None
 
 
 @pytest.mark.parametrize(("kwargs", "message"), [
@@ -251,12 +262,12 @@ def test_tsaialign_names_and_gap_characters():
     args = {"method": "tsaialign", "gap_characters": "-.",
             "reference_name": "ref1 alpha", "query_name": "q2 beta"}
     for kwargs in ({}, {"range": AlignmentRange(reference_end=4, query_end=2)}):
-        with pytest.raises(NotImplementedError, match='reference "ref1 alpha", query "q2 beta"'):
-            tsalign.align("A.-C.-GT", "A--.G", **args, **kwargs)
+        result = tsalign.align("A.-C.-GT", "A--.G", **args, **kwargs)
+        assert result.stats()["sequences"]["reference_name"] == "ref1 alpha"
+        assert result.stats()["sequences"]["query_name"] == "q2 beta"
     with pytest.raises(ValueError, match="reference length: 4, query length: 2"):
         tsalign.align("A.-C.-GT", "A--.G", **args, query_limit=3)
-    with pytest.raises(NotImplementedError, match='reference "reference", query "query"'):
-        tsalign.align("AC", "TT", method="tsaialign")
+    assert tsalign.align("AC", "TT", method="tsaialign").cigar() == "2X"
     with pytest.raises(ValueError, match="gap_characters must contain only ASCII characters"):
         tsalign.align("AC", "TT", method="tsaialign", gap_characters="é")
 

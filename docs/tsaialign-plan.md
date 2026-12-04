@@ -27,7 +27,7 @@ Keep the exact no-switch alignment as the initial feasible result under the chos
 
 ## Zero and one switch
 
-For zero switches, use classical gap-affine primary dynamic programming (DP). Compute exact forward prefix and reverse suffix costs and retain traceback information. Use compatible boundary states for composition, including the gap state required by the scoring configuration.
+The zero-switch implementation uses classical gap-affine primary dynamic programming (DP). It stores three costs per prefix and suffix cell, indexed by the incident operation (diagonal, insertion or deletion). The suffix table supports exact traceback. Building both tables takes quadratic time and space and provides interior flank costs for the one-switch search. Reversing a gap run preserves its cost under the base-independent primary gap costs of metric v1. Use compatible boundary states for composition, including the gap state required by the scoring configuration.
 
 For one switch, use those tables to score primary flanks around a secondary alignment. For each secondary endpoint retain multiple legal entry or exit jumps with their primary landing coordinates, offsets, switch kind, boundary state and exact jump cost. The cheapest entry and exit considered independently can be incompatible. Check the combined geometry and score a candidate as its primary prefix, entry jump, secondary alignment, exit jump and primary suffix.
 

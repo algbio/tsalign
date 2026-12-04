@@ -3,9 +3,14 @@
 //! The performance target is 1,024 bp per sequence. Longer inputs are in scope.
 //! Metric v1 permits reverse TSMs and forbids forward events (repeats).
 
+mod primary;
+use compact_genome::interface::sequence::GenomeSequence;
+use traitsequence::interface::Sequence;
+
 use compact_genome::implementation::alphabets::dna_alphabet::DnaAlphabet;
 use generic_a_star::cost::U32Cost;
 pub use lib_tsalign::alignment_geometry::AlignmentRange;
+use lib_tsalign::error::{AlignerError, SequenceRole, sequence_from_ascii};
 use lib_tsalign::{
     alignment_geometry::InvalidAlignmentRange, alignment_result::AlignmentResult,
     config::TemplateSwitchConfig,
@@ -33,13 +38,12 @@ pub enum AlignError {
     Metric(#[from] MetricError),
     #[error(transparent)]
     Range(#[from] InvalidAlignmentRange),
-    #[error(
-        "tsaialign alignment is not implemented yet (reference {reference_name:?}, query {query_name:?})"
-    )]
-    NotImplemented {
-        reference_name: String,
-        query_name: String,
-    },
+    #[error(transparent)]
+    Sequence(#[from] AlignerError),
+    #[error("The primary alignment table is too large")]
+    TableTooLarge,
+    #[error("The primary alignment cost exceeds the supported range")]
+    CostOverflow,
 }
 
 /// Align both complete DNA sequences, supplied as ASCII bytes.
@@ -54,8 +58,7 @@ pub fn align(
 
 /// Align half-open ranges within two complete, ungapped sequences with the given names.
 ///
-/// Metric and range validation precede alignment. The current stub returns
-/// [`AlignError::NotImplemented`] after validation.
+/// Returns the exact minimum-cost primary alignment under metric v1.
 pub fn align_in_range(
     reference_name: &str,
     reference: &[u8],
@@ -64,12 +67,39 @@ pub fn align_in_range(
     range: &AlignmentRange,
     metric: Option<&str>,
 ) -> Result<AlignmentResult<U32Cost>, AlignError> {
-    resolve_metric(metric)?;
+    let metric = resolve_metric(metric)?;
     range.validate(reference.len(), query.len())?;
-    Err(AlignError::NotImplemented {
-        reference_name: reference_name.to_owned(),
-        query_name: query_name.to_owned(),
-    })
+    let reference = sequence_from_ascii::<DnaAlphabet>(SequenceRole::Reference, reference)?;
+    let query = sequence_from_ascii::<DnaAlphabet>(SequenceRole::Query, query)?;
+    let start = std::time::Instant::now();
+    let reference_range = &reference.iter().as_slice()[range.reference_range()];
+    let query_range = &query.iter().as_slice()[range.query_range()];
+    let prefixes = primary::Table::build(reference_range, query_range, &metric, false)?;
+    let cost = prefixes.end().0;
+    if cost == u32::MAX {
+        return Err(AlignError::CostOverflow);
+    }
+    let suffixes = primary::Table::build(reference_range, query_range, &metric, true)?;
+    debug_assert_eq!(cost, suffixes.end().0);
+    let alignment = suffixes.trace_suffix(reference_range, query_range, &metric);
+    Ok(AlignmentResult::new_with_target(
+        alignment,
+        reference.as_genome_subsequence(),
+        query.as_genome_subsequence(),
+        reference_name,
+        query_name,
+        range.clone(),
+        generic_a_star::AStarResult::FoundTarget {
+            identifier: (),
+            cost: cost.into(),
+        },
+        start.elapsed().as_secs_f64(),
+        0,
+        0,
+        0,
+        reference.len(),
+        query.len(),
+    ))
 }
 
 /// Resolve an optional plain-text metric to the bundled v1 configuration.
@@ -106,11 +136,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn stub_propagates_metric_errors_before_reporting_its_status() {
+    fn aligns_under_default_and_explicit_metrics() {
         for metric in [None, Some(METRIC_V1)] {
             assert!(matches!(
                 align(b"AC", b"AG", metric),
-                Err(AlignError::NotImplemented { .. })
+                Ok(AlignmentResult::WithTarget { .. })
             ));
         }
         let changed = METRIC_V1.replace("rrr_cost = 2", "rrr_cost = 3");
@@ -121,14 +151,32 @@ mod tests {
     }
 
     #[test]
-    fn stub_validates_reference_and_query_bounds() {
+    fn affine_trace_handles_empty_ranges_and_gap_runs() {
+        for (reference, query, cigar, cost) in [
+            ("", "", "", 0),
+            ("", "AGT", "3I", 5),
+            ("GATT", "", "4D", 6),
+            ("ACGT", "AT", "1=2D1=", 4),
+            ("AT", "ACGT", "1=2I1=", 4),
+        ] {
+            let result = align(reference.as_bytes(), query.as_bytes(), None).unwrap();
+            assert_eq!(result.cigar(), cigar);
+            assert_eq!(
+                result.statistics().result.cost(),
+                U32Cost::from(cost as u32)
+            );
+        }
+    }
+
+    #[test]
+    fn validates_reference_and_query_bounds() {
         for range in [
             AlignmentRange::new(1, 0, 3, 1),
             AlignmentRange::new(3, 2, 3, 2),
         ] {
             assert!(matches!(
                 align_in_range("r", b"ACG", "q", b"TT", &range, None),
-                Err(AlignError::NotImplemented { .. })
+                Ok(AlignmentResult::WithTarget { .. })
             ));
         }
         for range in [

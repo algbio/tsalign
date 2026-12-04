@@ -810,6 +810,7 @@ dependencies = [
  "lib_ts_chainalign",
  "lib_tsalign",
  "thiserror 2.0.21",
+ "traitsequence",
 ]
 
 [[package]]

@@ -12,6 +12,7 @@ compact-genome.workspace = true
 generic_a_star.workspace = true
 lib_tsalign = { version = "8.0.0", path = "../lib_tsalign" }
 thiserror.workspace = true
+traitsequence.workspace = true
 
 [dev-dependencies]
 lib_ts_chainalign = { version = "8.0.0", path = "../lib_ts_chainalign" }

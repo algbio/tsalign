@@ -359,7 +359,7 @@ struct CliPairInput {
 enum AlignmentMethod {
     AStarTemplateSwitch,
     AStarChainTS,
-    /// Experimental aligner with fixed metric v1 (stub).
+    /// Experimental aligner with fixed metric v1 and zero template switches.
     Tsaialign,
 }
 
