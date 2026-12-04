@@ -1,6 +1,6 @@
 {% set name = "tsalign" %}
-{% set version = "9.0.0" %}
-{% set sha256 = "2262ab76d2461cb6e414e6a00e8c821387b7e995c8d481218461ccf584af4c41" %}
+{% set version = "9.0.1" %}
+{% set sha256 = "FILL_IN_AFTER_TAG" %}  # sha256 of the tsalign-v9.0.1 tarball, see ../README.md
 
 package:
   name: {{ name }}
