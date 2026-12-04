@@ -37,6 +37,8 @@ github-attestations = true
 [dist.github-custom-runners]
 # Build the aarch64 Linux binary natively instead of cross-compiling (jemalloc's C code).
 aarch64-unknown-linux-musl = "ubuntu-24.04-arm"
+# dist 0.33 defaults to macos-14, which GitHub no longer offers.
+aarch64-apple-darwin = "macos-15"
 
 [dist.github-custom-job-permissions]
 # Reads the wheel artifacts of the python.yml run.
