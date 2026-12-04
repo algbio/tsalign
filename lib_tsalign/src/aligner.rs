@@ -74,10 +74,7 @@ pub fn template_switch_distance_a_star_align<
     extend_beyond_range: bool,
     tsm_uncertainty_range_extension_mode: TSMUncertaintyRangeExtensionMode,
     template_switch_count_memory: <Strategies::TemplateSwitchCount as TemplateSwitchCountStrategy>::Memory,
-) -> Result<AlignmentResult<Strategies::Cost>, AlignerError>
-where
-    Strategies::Cost: From<u64>,
-{
+) -> Result<AlignmentResult<Strategies::Cost>, AlignerError> {
     coordinates::check_sequence_lengths(reference.len(), query.len())?;
     debug!("Reference sequence: {}", reference.as_string());
     debug!("Query sequence: {}", query.as_string());
