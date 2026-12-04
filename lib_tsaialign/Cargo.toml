@@ -1,7 +1,7 @@
 [package]
 name = "lib_tsaialign"
 description = "Experimental sequence alignment with template switches"
-version = "0.1.0"
+version = "9.0.0"
 license.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,9 +10,9 @@ repository.workspace = true
 [dependencies]
 compact-genome.workspace = true
 generic_a_star.workspace = true
-lib_tsalign = { version = "8.0.0", path = "../lib_tsalign" }
+lib_tsalign = { version = "9.0.0", path = "../lib_tsalign" }
 thiserror.workspace = true
 traitsequence.workspace = true
 
 [dev-dependencies]
-lib_ts_chainalign = { version = "8.0.0", path = "../lib_ts_chainalign" }
+lib_ts_chainalign = { version = "9.0.0", path = "../lib_ts_chainalign" }

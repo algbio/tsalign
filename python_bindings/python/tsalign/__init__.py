@@ -624,10 +624,7 @@ def align(
     ``method`` chooses the aligner, named as the CLI's ``--alignment-method``:
     ``"a-star-template-switch"`` (default, :class:`Aligner`),
     ``"a-star-chain-ts"`` (:class:`ChainAligner`), or ``"tsaialign"`` (experimental).
-    The tsaialign method validates the fixed metric (``costs`` or ``costs_file``)
-    and the half-open reference/query ranges after removing ``gap_characters``.
-    The ``reference_name`` and ``query_name`` labels default to ``"reference"`` and ``"query"``.
-    It returns the exact primary alignment with zero template switches.
+    Selecting tsaialign raises NotImplementedError until the aialigner is finished.
 
     Keyword arguments that belong to the aligner's constructor (for
     :class:`Aligner`: ``no_ts``, ``min_length_strategy``,
@@ -653,7 +650,7 @@ def align(
         print(result.cigar())
     """
     if method == "tsaialign":
-        return _align_tsaialign(reference, query, **kwargs)
+        raise NotImplementedError("The aialigner is still under development.")
     if method == _METHOD_A_STAR_TEMPLATE_SWITCH:
         aligner_class, aligner_kwarg_names = Aligner, _ALIGNER_KWARG_NAMES
     elif method == _METHOD_A_STAR_CHAIN_TS:

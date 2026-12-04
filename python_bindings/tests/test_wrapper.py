@@ -217,6 +217,14 @@ def test_arena_full_error_is_a_memory_error():
     assert "arena_index" in tsalign.ArenaFullError.__doc__
 
 
+def test_tsaialign_reports_unfinished_before_reading_input_or_costs(tmp_path):
+    with pytest.raises(NotImplementedError, match="The aialigner is still under development"):
+        tsalign.align(REFERENCE, QUERY, method="tsaialign")
+    with pytest.raises(NotImplementedError, match="The aialigner is still under development"):
+        tsalign.align(object(), object(), method="tsaialign", costs_file=tmp_path / "missing")
+
+
+# Exercise the zero-switch baseline through its internal binding while the public method is gated.
 @pytest.mark.parametrize(("reference", "query"), [
     ("ACGT", "ACGT"), ("GGAGGAGGTT", "AACCTCCTCC"),
     ("ACGTTTTGCA", "ACGGCA"), ("ACGGCA", "ACGTTTTGCA"),
@@ -225,7 +233,7 @@ def test_arena_full_error_is_a_memory_error():
 def test_tsaialign_matches_classic_without_switches(reference, query):
     # The classic default has the same primary A/C/G/T costs as metric v1.
     expected = Aligner(no_ts=True).align(reference, query)
-    actual = tsalign.align(reference, query, method="tsaialign")
+    actual = tsalign._align_tsaialign(reference, query)
     assert actual.stats()["cost"] == expected.stats()["cost"]
     assert actual.stats()["template_switch_amount"] == 0
 
@@ -233,10 +241,10 @@ def test_tsaialign_matches_classic_without_switches(reference, query):
 def test_tsaialign_default_and_explicit_metric():
     metric = pathlib.Path(__file__).resolve().parents[2] / "lib_tsaialign" / "metric-v1.tsa"
     for kwargs in ({}, {"costs_file": metric}, {"costs": metric.read_text() + "\n"}):
-        assert tsalign.align(REFERENCE, QUERY, method="tsaialign", **kwargs).stats()["template_switch_amount"] == 0
+        assert tsalign._align_tsaialign(REFERENCE, QUERY, **kwargs).stats()["template_switch_amount"] == 0
 
     with pytest.raises(ValueError, match="differs from tsaialign metric v1"):
-        tsalign.align(REFERENCE, QUERY, method="tsaialign", costs=tsalign.CHAIN_ALIGNER_DEFAULT_COSTS)
+        tsalign._align_tsaialign(REFERENCE, QUERY, costs=tsalign.CHAIN_ALIGNER_DEFAULT_COSTS)
 
 
 @pytest.mark.parametrize("kwargs", [
@@ -246,7 +254,7 @@ def test_tsaialign_default_and_explicit_metric():
     {"range": AlignmentRange(query_start=len(QUERY)), "reference_limit": 1000},
 ])
 def test_tsaialign_accepts_ranges(kwargs):
-    assert tsalign.align(REFERENCE, QUERY, method="tsaialign", **kwargs) is not None
+    assert tsalign._align_tsaialign(REFERENCE, QUERY, **kwargs) is not None
 
 
 @pytest.mark.parametrize(("kwargs", "message"), [
@@ -255,21 +263,21 @@ def test_tsaialign_accepts_ranges(kwargs):
 ])
 def test_tsaialign_reports_invalid_ranges(kwargs, message):
     with pytest.raises(ValueError, match=message):
-        tsalign.align(REFERENCE, QUERY, method="tsaialign", **kwargs)
+        tsalign._align_tsaialign(REFERENCE, QUERY, **kwargs)
 
 
 def test_tsaialign_names_and_gap_characters():
-    args = {"method": "tsaialign", "gap_characters": "-.",
+    args = {"gap_characters": "-.",
             "reference_name": "ref1 alpha", "query_name": "q2 beta"}
     for kwargs in ({}, {"range": AlignmentRange(reference_end=4, query_end=2)}):
-        result = tsalign.align("A.-C.-GT", "A--.G", **args, **kwargs)
+        result = tsalign._align_tsaialign("A.-C.-GT", "A--.G", **args, **kwargs)
         assert result.stats()["sequences"]["reference_name"] == "ref1 alpha"
         assert result.stats()["sequences"]["query_name"] == "q2 beta"
     with pytest.raises(ValueError, match="reference length: 4, query length: 2"):
-        tsalign.align("A.-C.-GT", "A--.G", **args, query_limit=3)
-    assert tsalign.align("AC", "TT", method="tsaialign").cigar() == "2X"
+        tsalign._align_tsaialign("A.-C.-GT", "A--.G", **args, query_limit=3)
+    assert tsalign._align_tsaialign("AC", "TT").cigar() == "2X"
     with pytest.raises(ValueError, match="gap_characters must contain only ASCII characters"):
-        tsalign.align("AC", "TT", method="tsaialign", gap_characters="é")
+        tsalign._align_tsaialign("AC", "TT", gap_characters="é")
 
 
 # Issue #296: the classic aligner stores its coordinates in 16 bits, so it supports sequences of at most 65535
