@@ -23,7 +23,7 @@ fn cli_reports_unfinished_aialigner_before_reading_input_or_costs() {
     for fasta in ["test_files/twin_10_ts_only.fa", "missing-input.fa"] {
         let stderr = error(fasta, &["-c", "missing-metric-directory"]);
         assert!(
-            stderr.contains("The aialigner is not yet finished."),
+            stderr.contains("The aialigner is still under development."),
             "{stderr}"
         );
     }

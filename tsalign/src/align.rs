@@ -359,7 +359,7 @@ struct CliPairInput {
 enum AlignmentMethod {
     AStarTemplateSwitch,
     AStarChainTS,
-    /// Experimental aialigner (not yet finished).
+    /// Experimental aialigner (still under development).
     Tsaialign,
 }
 
@@ -469,7 +469,7 @@ const RANGE_ARGUMENTS: &[&str] = &[
 fn reject_ignored_arguments(cli: &Cli, matches: &ArgMatches) -> Result<()> {
     match cli.common.alignment_method {
         AlignmentMethod::Tsaialign => {
-            bail!("The aialigner is not yet finished.");
+            bail!("The aialigner is still under development.");
         }
         AlignmentMethod::AStarTemplateSwitch => {
             reject_method_arguments(

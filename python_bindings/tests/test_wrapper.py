@@ -218,9 +218,9 @@ def test_arena_full_error_is_a_memory_error():
 
 
 def test_tsaialign_reports_unfinished_before_reading_input_or_costs(tmp_path):
-    with pytest.raises(NotImplementedError, match="The aialigner is not yet finished"):
+    with pytest.raises(NotImplementedError, match="The aialigner is still under development"):
         tsalign.align(REFERENCE, QUERY, method="tsaialign")
-    with pytest.raises(NotImplementedError, match="The aialigner is not yet finished"):
+    with pytest.raises(NotImplementedError, match="The aialigner is still under development"):
         tsalign.align(object(), object(), method="tsaialign", costs_file=tmp_path / "missing")
 
 

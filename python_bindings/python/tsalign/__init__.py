@@ -650,7 +650,7 @@ def align(
         print(result.cigar())
     """
     if method == "tsaialign":
-        raise NotImplementedError("The aialigner is not yet finished.")
+        raise NotImplementedError("The aialigner is still under development.")
     if method == _METHOD_A_STAR_TEMPLATE_SWITCH:
         aligner_class, aligner_kwarg_names = Aligner, _ALIGNER_KWARG_NAMES
     elif method == _METHOD_A_STAR_CHAIN_TS:
