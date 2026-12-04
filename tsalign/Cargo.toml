@@ -8,6 +8,17 @@ edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 
+# `cargo binstall tsalign` downloads the binaries that dist attaches to the GitHub release (see dist-workspace.toml).
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/{ name }-v{ version }/{ name }-{ target }{ archive-suffix }"
+bin-dir = "{ name }-{ target }/{ bin }{ binary-ext }"
+pkg-fmt = "txz"
+
+# The Windows zip has no top-level directory.
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-fmt = "zip"
+bin-dir = "{ bin }{ binary-ext }"
+
 [features]
 alphabet_dna = []
 alphabet_dna_n = []
