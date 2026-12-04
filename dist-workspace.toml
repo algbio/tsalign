@@ -24,6 +24,9 @@ install-updater = false
 # but dispatched with the tag as input. The Python wheel workflow (`python.yml`) does this after it has built the
 # wheels, see its job `github-release`.
 dispatch-releases = true
+# Build only the tsalign package (`cargo build -p tsalign`), not the whole workspace: the Python bindings are a
+# cdylib, which musl targets cannot build.
+precise-builds = true
 # Pull requests only run `dist plan` (cheap); the full build runs on release.
 pr-run-mode = "upload"
 # Attach the Python wheels and sdist built by `python.yml` to the GitHub release.
