@@ -39,6 +39,18 @@
 
 If you ever want to update to a new release, simply run `cargo install tsalign` again.
 
+### Prebuilt binaries
+
+Each release on the [GitHub releases page](https://github.com/algbio/tsalign/releases) has prebuilt `tsalign` binaries
+for Linux (x86_64 and aarch64, static), macOS (Apple Silicon and Intel) and Windows (x86_64), plus install scripts:
+
+```sh
+# Linux and macOS
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/algbio/tsalign/releases/latest/download/tsalign-installer.sh | sh
+# Or, if you have cargo-binstall, without compiling:
+cargo binstall tsalign
+```
+
 ### Python bindings
 
 1. Install the Python package manager [`pip`](https://pypi.org/project/pip/).

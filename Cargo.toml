@@ -19,7 +19,7 @@ resolver = "2"
 package.license = "BSD-2-Clause"
 package.edition = "2024"
 package.rust-version = "1.85.1"
-package.repository = "https://github.com/sebschmi/template-switch-aligner"
+package.repository = "https://github.com/algbio/tsalign"
 
 [workspace.dependencies]
 generic_a_star = "9.0.1"
@@ -53,3 +53,15 @@ codegen-units = 1
 inherits = "release"
 debug-assertions = true
 overflow-checks = true
+
+# Release artifacts (the CLI binaries built by dist for the GitHub release): release, but without debug info.
+# `debug = 1` in the release profile is for local profiling; in the released binaries it would only
+# make them several times larger. Other release builds (e.g. Python wheels) can reuse this profile.
+[profile.dist]
+inherits = "release"
+lto = "thin"
+debug = 0
+strip = "debuginfo"
+
+[profile.dist.package.lib_ts_chainalign]
+codegen-units = 1

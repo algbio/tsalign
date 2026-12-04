@@ -1,0 +1,26 @@
+# Citation metadata for GitHub ("Cite this repository") and Zenodo (DOI per GitHub release).
+cff-version: 1.2.0
+message: "If you use tsalign, please cite it using the metadata below."
+type: software
+title: "tsalign: a sequence-to-sequence aligner that accounts for template switches"
+abstract: >-
+  tsalign aligns two DNA sequences while allowing for template switch mutations
+  (TSMs) based on the four-point model, and visualises the resulting alignments.
+  It provides a command line tool, Rust libraries and Python bindings.
+authors:
+  - family-names: Schmidt
+    given-names: Sebastian
+    email: sebastian.schmidt@helsinki.fi
+    affiliation: University of Helsinki
+  - family-names: Krauter
+    given-names: Jasper
+    email: jasper.krauter@helsinki.fi
+    affiliation: University of Helsinki
+license: BSD-2-Clause
+repository-code: "https://github.com/algbio/tsalign"
+url: "https://github.com/algbio/tsalign"
+keywords:
+  - bioinformatics
+  - sequence alignment
+  - template switch
+  - A* search
