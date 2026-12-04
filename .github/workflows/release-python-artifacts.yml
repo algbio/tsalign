@@ -1,0 +1,73 @@
+# Attaches the Python wheels and the sdist to the GitHub release.
+#
+# Called by the dist release workflow (release.yml, `global-artifacts-jobs` in dist-workspace.toml).
+# The wheels are not built again: this job downloads them from the python.yml run on the same commit,
+# which built them for PyPI and then dispatched release.yml (job `github-release` in python.yml).
+# Everything uploaded as an `artifacts-*` artifact is attached to the GitHub release by release.yml.
+name: Release Python artifacts
+
+on:
+  workflow_call:
+    inputs:
+      plan:
+        required: true
+        type: string
+
+jobs:
+  python-artifacts:
+    name: Fetch wheels and sdist from python.yml
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      COMMIT: ${{ github.sha }}
+      # A real release (dispatched with a tag) must have the wheels. Pull requests and dry runs have none.
+      REQUIRED: ${{ !fromJson(inputs.plan).announcement_tag_is_implicit }}
+      # The artifacts that python.yml uploads; keep in sync with its build jobs.
+      EXPECTED: wheels-linux-x86_64 wheels-linux-aarch64 wheels-windows-x64 wheels-macos-x86_64 wheels-macos-aarch64 wheels-sdist
+    steps:
+      - name: Find the python.yml run of this commit
+        id: find
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Looking for a python.yml run on $COMMIT with all wheel artifacts (required: $REQUIRED)."
+          RUN=""
+          for id in $(gh api "repos/$REPO/actions/workflows/python.yml/runs?head_sha=$COMMIT&per_page=50" --jq '.workflow_runs[].id'); do
+            names=$(gh api "repos/$REPO/actions/runs/$id/artifacts?per_page=100" --jq '.artifacts[] | select(.expired | not) | .name')
+            missing=""
+            for name in $EXPECTED; do
+              grep -qx "$name" <<< "$names" || missing="$missing $name"
+            done
+            if [ -z "$missing" ]; then
+              RUN=$id
+              break
+            fi
+            echo "Run $id lacks:$missing"
+          done
+          if [ -z "$RUN" ]; then
+            if [ "$REQUIRED" = "true" ]; then
+              echo "::error::No python.yml run on $COMMIT has all wheel artifacts. Start python.yml on the py_lib_tsalign tag first."
+              exit 1
+            fi
+            echo "::notice::No python.yml wheels for $COMMIT (not a release run), nothing to attach."
+          else
+            echo "Using python.yml run $RUN: https://github.com/$REPO/actions/runs/$RUN"
+          fi
+          echo "run=$RUN" >> "$GITHUB_OUTPUT"
+      - name: Download wheels and sdist
+        if: ${{ steps.find.outputs.run != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh run download "${{ steps.find.outputs.run }}" -R "$REPO" -p 'wheels-*' -D downloaded
+          mkdir python-dist
+          find downloaded -type f \( -name '*.whl' -o -name '*.tar.gz' \) -exec mv -t python-dist {} +
+          ls -l python-dist
+      - name: Upload for the GitHub release
+        if: ${{ steps.find.outputs.run != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: artifacts-python
+          path: python-dist/*
+          if-no-files-found: error
