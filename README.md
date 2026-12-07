@@ -19,6 +19,12 @@
     <td><a href="https://pypi.org/project/tsalign/"><img src="https://img.shields.io/pypi/dm/tsalign?style=flat-square" alt="Python bindings downloads" /></a></td>
     <td></td>
  </tr>
+ <tr>
+    <td>Citation:</td>
+    <td><a href="https://doi.org/10.5281/zenodo.24934407"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.24934407.svg" alt="DOI" /></a></td>
+    <td></td>
+    <td></td>
+ </tr>
 </table>
 
 ## Features
