@@ -17,6 +17,12 @@ authors:
     email: jasper.krauter@helsinki.fi
     affiliation: University of Helsinki
 license: BSD-2-Clause
+# Concept DOI on Zenodo: always resolves to the latest version (9.0.1: 10.5281/zenodo.24934408).
+doi: "10.5281/zenodo.24934407"
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.24934407"
+    description: "Concept DOI (all versions) on Zenodo"
 repository-code: "https://github.com/algbio/tsalign"
 url: "https://github.com/algbio/tsalign"
 keywords:
