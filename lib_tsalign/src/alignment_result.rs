@@ -405,11 +405,10 @@ impl<Cost: AStarCost> AlignmentResult<Cost> {
             range.query_offset(),
             config,
         );
-        let alignment_cost = Cost::from_usize(statistics.cost.round().raw() as usize);
         debug_assert_eq!(
             current_cost,
-            alignment_cost,
-            "computed cost {current_cost} != alignment cost {alignment_cost}; {}",
+            statistics.result.cost(),
+            "computed cost != alignment cost; {}",
             alignment.cigar()
         );
         let mut extension_steps = 0;
@@ -579,10 +578,7 @@ impl<Cost: AStarCost> AlignmentResult<Cost> {
                     ignore_geometry_cost,
                 );
                 if !ignore_geometry_cost {
-                    debug_assert_eq!(
-                        current_cost,
-                        Cost::from_usize(statistics.cost.round().raw() as usize)
-                    );
+                    debug_assert_eq!(current_cost, statistics.result.cost());
                 }
 
                 // Move start to the left
