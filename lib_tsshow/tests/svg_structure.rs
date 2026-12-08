@@ -217,18 +217,17 @@ fn translation(node: Node) -> (f32, f32) {
     let mut x = 0.0;
     let mut y = 0.0;
     for ancestor in node.ancestors() {
-        if let Some(transform) = ancestor.attribute("transform") {
-            if let Some(arguments) = transform
+        if let Some(transform) = ancestor.attribute("transform")
+            && let Some(arguments) = transform
                 .strip_prefix("translate(")
                 .and_then(|t| t.strip_suffix(')'))
-            {
-                let numbers: Vec<f32> = arguments
-                    .split([' ', ','])
-                    .map(|n| n.parse().unwrap())
-                    .collect();
-                x += numbers[0];
-                y += numbers[1];
-            }
+        {
+            let numbers: Vec<f32> = arguments
+                .split([' ', ','])
+                .map(|n| n.parse().unwrap())
+                .collect();
+            x += numbers[0];
+            y += numbers[1];
         }
     }
     (x, y)

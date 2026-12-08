@@ -47,10 +47,10 @@ impl<ChainingCosts: ChainingCostsProvider> AStarContext for Context<ChainingCost
                 .skip(first_chainable_block_index)
                 .filter_map(|chaining_anchor| {
                     // We skip all anchors whose query block is not right of the current node.
-                    if let Identifier::Anchor { anchor } = node.identifier() {
-                        if chaining_anchor.query_block().start < anchor.query_block().end {
-                            return None;
-                        }
+                    if let Identifier::Anchor { anchor } = node.identifier()
+                        && chaining_anchor.query_block().start < anchor.query_block().end
+                    {
+                        return None;
                     }
 
                     let successor_identifier = Identifier::Anchor {
