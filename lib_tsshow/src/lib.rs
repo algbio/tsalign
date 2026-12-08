@@ -3,7 +3,7 @@ use lib_tsalign::{
     alignment_result::{AlignmentResult, AlignmentType},
     costs::U64Cost,
 };
-use resvg::usvg::Options;
+use resvg::usvg::{FontdbResolver, Options, Resolvers, fontdb::Database};
 
 pub mod error;
 pub mod plain_text;
@@ -40,14 +40,22 @@ fn check_no_ts_result(
 pub fn svg_to_png(svg_in: &[u8], zoom: f32) -> Vec<u8> {
     log::info!("Converting SVG to PNG");
 
-    let mut options = Options::default();
+    let options = Options::default();
     // resvg ignores the fonts embedded into the SVG,
     // hence they are loaded from the same font files that were embedded.
-    for font_file in svg::embedded_font_files() {
-        options.fontdb_mut().load_font_data(font_file.to_vec());
-    }
-    options.fontdb_mut().load_system_fonts();
-    let svg = resvg::usvg::Tree::from_data(svg_in, &options).unwrap();
+    let font_resolver = FontdbResolver::new(|| {
+        let mut font_database = Database::new();
+        for font_file in svg::embedded_font_files() {
+            font_database.load_font_data(font_file.to_vec());
+        }
+        font_database.load_system_fonts();
+        font_database
+    });
+    let resolvers = Resolvers {
+        font: &font_resolver,
+        ..Resolvers::default()
+    };
+    let svg = resvg::usvg::Tree::from_data(svg_in, &options, &resolvers).unwrap();
 
     let raster_image_size = svg.size();
     let raster_image_width = (raster_image_size.width().ceil() * zoom) as u32;

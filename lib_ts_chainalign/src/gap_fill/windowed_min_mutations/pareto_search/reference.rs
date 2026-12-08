@@ -162,7 +162,7 @@ pub fn random_sequences(rng: &mut Rng, case: usize, max_len: u64) -> AlignmentSe
     let len1 = rng.below(max_len + 1) as usize;
     let len2 = rng.below(max_len + 1) as usize;
     let seq1 = rng.sequence(len1);
-    let seq2 = if case % 2 == 0 {
+    let seq2 = if case.is_multiple_of(2) {
         // Reverse complement similarity makes template switches attractive.
         let mut seq2: Vec<_> = if rng.below(2) == 0 {
             seq1.clone()

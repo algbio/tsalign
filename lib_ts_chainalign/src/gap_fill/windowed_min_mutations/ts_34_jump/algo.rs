@@ -183,44 +183,42 @@ impl<Cost: AStarCost> MulticriteriaDijkstraContext for Context<'_, '_, '_, Cost>
                     }
                 }
 
-                if coordinates.can_increment_ancestor_primary(Some(self.sequences)) {
-                    if let Some(history) = history
+                if coordinates.can_increment_ancestor_primary(Some(self.sequences))
+                    && let Some(history) = history
                         .try_extend(AlignmentHistoryOperation::GapInB, self.history_parameters)
-                    {
-                        // Gap in b
-                        let new_cost = cost
-                            + match gap_type {
-                                GapType::InB => gap_affine_costs.gap_extend,
-                                _ => gap_affine_costs.gap_open,
-                            };
-                        output.extend(std::iter::once(Node::new(
-                            Identifier::new_secondary(coordinates.increment_ancestor().into()),
-                            AlignmentType::GapB,
-                            new_cost,
-                            history,
-                            GapType::InB,
-                        )));
-                    }
+                {
+                    // Gap in b
+                    let new_cost = cost
+                        + match gap_type {
+                            GapType::InB => gap_affine_costs.gap_extend,
+                            _ => gap_affine_costs.gap_open,
+                        };
+                    output.extend(std::iter::once(Node::new(
+                        Identifier::new_secondary(coordinates.increment_ancestor().into()),
+                        AlignmentType::GapB,
+                        new_cost,
+                        history,
+                        GapType::InB,
+                    )));
                 }
 
-                if coordinates.can_increment_descendant_primary(self.end, Some(self.sequences)) {
-                    if let Some(history) = history
+                if coordinates.can_increment_descendant_primary(self.end, Some(self.sequences))
+                    && let Some(history) = history
                         .try_extend(AlignmentHistoryOperation::GapInA, self.history_parameters)
-                    {
-                        // Gap in a
-                        let new_cost = cost
-                            + match gap_type {
-                                GapType::InA => gap_affine_costs.gap_extend,
-                                _ => gap_affine_costs.gap_open,
-                            };
-                        output.extend(std::iter::once(Node::new(
-                            Identifier::new_secondary(coordinates.increment_descendant().into()),
-                            AlignmentType::GapA,
-                            new_cost,
-                            history,
-                            GapType::InA,
-                        )));
-                    }
+                {
+                    // Gap in a
+                    let new_cost = cost
+                        + match gap_type {
+                            GapType::InA => gap_affine_costs.gap_extend,
+                            _ => gap_affine_costs.gap_open,
+                        };
+                    output.extend(std::iter::once(Node::new(
+                        Identifier::new_secondary(coordinates.increment_descendant().into()),
+                        AlignmentType::GapA,
+                        new_cost,
+                        history,
+                        GapType::InA,
+                    )));
                 }
 
                 // Generate jump successors.
@@ -285,44 +283,42 @@ impl<Cost: AStarCost> MulticriteriaDijkstraContext for Context<'_, '_, '_, Cost>
                     }
                 }
 
-                if coordinates.can_increment_a_primary(self.end) {
-                    if let Some(history) = history
+                if coordinates.can_increment_a_primary(self.end)
+                    && let Some(history) = history
                         .try_extend(AlignmentHistoryOperation::GapInB, self.history_parameters)
-                    {
-                        // Gap in b
-                        let new_cost = cost
-                            + match gap_type {
-                                GapType::InB => gap_affine_costs.gap_extend,
-                                _ => gap_affine_costs.gap_open,
-                            };
-                        output.extend(std::iter::once(Node::new(
-                            Identifier::new_primary(coordinates.increment_a()),
-                            AlignmentType::GapB,
-                            new_cost,
-                            history,
-                            GapType::InB,
-                        )));
-                    }
+                {
+                    // Gap in b
+                    let new_cost = cost
+                        + match gap_type {
+                            GapType::InB => gap_affine_costs.gap_extend,
+                            _ => gap_affine_costs.gap_open,
+                        };
+                    output.extend(std::iter::once(Node::new(
+                        Identifier::new_primary(coordinates.increment_a()),
+                        AlignmentType::GapB,
+                        new_cost,
+                        history,
+                        GapType::InB,
+                    )));
                 }
 
-                if coordinates.can_increment_b_primary(self.end) {
-                    if let Some(history) = history
+                if coordinates.can_increment_b_primary(self.end)
+                    && let Some(history) = history
                         .try_extend(AlignmentHistoryOperation::GapInA, self.history_parameters)
-                    {
-                        // Gap in a
-                        let new_cost = cost
-                            + match gap_type {
-                                GapType::InA => gap_affine_costs.gap_extend,
-                                _ => gap_affine_costs.gap_open,
-                            };
-                        output.extend(std::iter::once(Node::new(
-                            Identifier::new_primary(coordinates.increment_b()),
-                            AlignmentType::GapA,
-                            new_cost,
-                            history,
-                            GapType::InA,
-                        )));
-                    }
+                {
+                    // Gap in a
+                    let new_cost = cost
+                        + match gap_type {
+                            GapType::InA => gap_affine_costs.gap_extend,
+                            _ => gap_affine_costs.gap_open,
+                        };
+                    output.extend(std::iter::once(Node::new(
+                        Identifier::new_primary(coordinates.increment_b()),
+                        AlignmentType::GapA,
+                        new_cost,
+                        history,
+                        GapType::InA,
+                    )));
                 }
             }
         }

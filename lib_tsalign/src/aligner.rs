@@ -147,19 +147,19 @@ pub fn template_switch_distance_a_star_align<
     }
 
     let mut alignment_range = a_star.context().range().clone();
-    if let Some(alignment_type) = first_alignment {
-        if let Some(alternative_start) = alignment_type.alternative_start() {
-            assert!(alternative_start.reference() <= alignment_range.reference_offset());
-            assert!(alternative_start.query() <= alignment_range.query_offset());
-            alignment_range = alignment_range.with_offset(alternative_start);
-        }
+    if let Some(alignment_type) = first_alignment
+        && let Some(alternative_start) = alignment_type.alternative_start()
+    {
+        assert!(alternative_start.reference() <= alignment_range.reference_offset());
+        assert!(alternative_start.query() <= alignment_range.query_offset());
+        alignment_range = alignment_range.with_offset(alternative_start);
     }
-    if let Some(alignment_type) = last_alignment {
-        if let Some(alternative_end) = alignment_type.alternative_end() {
-            assert!(alternative_end.reference() >= alignment_range.reference_limit());
-            assert!(alternative_end.query() >= alignment_range.query_limit());
-            alignment_range = alignment_range.with_limit(alternative_end);
-        }
+    if let Some(alignment_type) = last_alignment
+        && let Some(alternative_end) = alignment_type.alternative_end()
+    {
+        assert!(alternative_end.reference() >= alignment_range.reference_limit());
+        assert!(alternative_end.query() >= alignment_range.query_limit());
+        alignment_range = alignment_range.with_limit(alternative_end);
     }
 
     let end_time = Instant::now();

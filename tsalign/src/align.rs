@@ -166,7 +166,8 @@ struct CommonArgs {
 struct AStarArgs {
     /// Has no effect, the only implemented node ordering is anti-diagonal.
     #[clap(long, default_value = "anti-diagonal", hide = true)]
-    #[expect(
+    // `allow` instead of `expect`: rustc before 1.90 does not report this field as dead (MSRV 1.89).
+    #[allow(
         dead_code,
         reason = "kept as a no-op so that existing command lines keep working"
     )]

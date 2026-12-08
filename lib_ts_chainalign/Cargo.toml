@@ -19,6 +19,7 @@ itertools.workspace = true
 log.workspace = true
 indicatif = "0.18.3"
 bitvec = "1.0.1"
+# Do not update to 3.x: bincode 3.0 is an empty "goodbye" release.
 bincode = { version = "2.0.1", features = ["serde"] }
 rustc-hash.workspace = true
 clap.workspace = true

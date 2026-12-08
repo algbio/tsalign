@@ -18,7 +18,7 @@ resolver = "2"
 
 package.license = "BSD-2-Clause"
 package.edition = "2024"
-package.rust-version = "1.85.1"
+package.rust-version = "1.89"
 package.repository = "https://github.com/algbio/tsalign"
 
 [workspace.dependencies]
