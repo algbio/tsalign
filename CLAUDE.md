@@ -120,3 +120,6 @@ cargo fmt --check
 - Repository: `algbio/tsalign`. Feature branches are named `<issue number>-<slug>`.
 - The installed `gh` is old (2.4.0): `gh issue view` fails (deprecated Projects classic) and `gh issue close` has no
   `--comment`. Use `gh api repos/algbio/tsalign/issues/<n>` (and `.../comments`) instead.
+- Releases: each release PR adds a `## X.Y.Z` section with the release notes to `CHANGELOG.md` (newest first).
+  dist (`release.yml`) uses it as the text of the GitHub release, above the install/download section
+  (see `python_bindings/BUILD.md`).

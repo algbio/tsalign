@@ -30,3 +30,8 @@ python3
 
 ## Release
 Release by simply adjusting the version in `Cargo.toml`, create and push a tag that is called `py_lib_tsalign-v<version>`. A GitHub action should™ publish to the [PyPI repository](https://pypi.org/project/tsalign/).
+
+All crates and the Python package are released together with one version. Each release pull request adds a
+`## X.Y.Z` section with the release notes at the top of [`CHANGELOG.md`](../CHANGELOG.md).
+The text of the GitHub release is generated from it: [dist](https://github.com/axodotdev/cargo-dist) (`release.yml`)
+puts that section above the install and download instructions.
