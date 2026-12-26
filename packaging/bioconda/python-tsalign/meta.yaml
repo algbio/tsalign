@@ -1,6 +1,6 @@
 {% set name = "python-tsalign" %}
 {% set version = "9.0.1" %}
-{% set sha256 = "FILL_IN_AFTER_TAG" %}  # sha256 of the tsalign-v9.0.1 tarball, see ../README.md
+{% set sha256 = "bf43448fed6e2882e75b918b7eacd70517047b6b184e0e4b69c748ba29c313b8" %}
 
 package:
   name: {{ name }}
@@ -23,6 +23,7 @@ requirements:
     - maturin >=1.8,<2                       # [build_platform != target_platform]
     - {{ compiler('rust') }}
     - {{ compiler('c') }}
+    - {{ stdlib('c') }}
     - cargo-bundle-licenses
   host:
     - python
